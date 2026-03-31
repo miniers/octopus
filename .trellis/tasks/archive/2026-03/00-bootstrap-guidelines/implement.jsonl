@@ -1,0 +1,15 @@
+{"file": ".trellis/workflow.md", "reason": "Project workflow and conventions"}
+{"file": "/Users/liukai/code/github/octopus/README.md", "reason": "Verified developer commands and runtime behavior"}
+{"file": "/Users/liukai/code/github/octopus/AGENTS.md", "reason": "Existing AI guidance to preserve or trim"}
+{"file": "/Users/liukai/code/github/octopus/web/package.json", "reason": "Frontend dev/build/lint commands"}
+{"file": "/Users/liukai/code/github/octopus/scripts/build.sh", "reason": "Authoritative release and single-platform build commands"}
+{"file": "/Users/liukai/code/github/octopus/cmd/start.go", "reason": "Backend startup entrypoint and initialization order"}
+{"file": "/Users/liukai/code/github/octopus/internal/server/server.go", "reason": "HTTP server setup and embedded frontend serving"}
+{"file": "/Users/liukai/code/github/octopus/internal/server/router/router.go", "reason": "Self-registering route architecture"}
+{"file": "/Users/liukai/code/github/octopus/internal/relay/relay.go", "reason": "Relay pipeline architecture"}
+{"file": "/Users/liukai/code/github/octopus/internal/task/init.go", "reason": "Background job registration"}
+{"file": "/Users/liukai/code/github/octopus/internal/conf/config.go", "reason": "Config defaults and env override pattern"}
+{"file": "/Users/liukai/code/github/octopus/web/src/api/client.ts", "reason": "Frontend backend transport contract"}
+{"file": "/Users/liukai/code/github/octopus/web/src/components/app.tsx", "reason": "Frontend bootstrap and data prefetch flow"}
+{"file": "/Users/liukai/code/github/octopus/web/next.config.ts", "reason": "Static export configuration"}
+{"file": "/Users/liukai/code/github/octopus/CONTRIBUTING.md", "reason": "PR scope and AI review constraints"}

@@ -1,0 +1,6 @@
+{"file": ".opencode/commands/trellis/finish-work.md", "reason": "Finish work checklist"}
+{"file": "/Users/liukai/code/github/octopus/README.md", "reason": "Validate commands and setup notes"}
+{"file": "/Users/liukai/code/github/octopus/AGENTS.md", "reason": "Validate preserved AI guidance"}
+{"file": "/Users/liukai/code/github/octopus/scripts/build.sh", "reason": "Validate build commands"}
+{"file": "/Users/liukai/code/github/octopus/cmd/start.go", "reason": "Validate startup flow summary"}
+{"file": "/Users/liukai/code/github/octopus/internal/relay/relay.go", "reason": "Validate architecture summary"}

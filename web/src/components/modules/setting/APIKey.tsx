@@ -234,7 +234,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                             align="start"
                             side="bottom"
                             sideOffset={8}
-                            className="w-fit rounded-2xl border border-border/60 shadow-xl overflow-hidden bg-card p-0"
+                            className="w-fit rounded-2xl border border-border/60 shadow-xl overflow-hidden bg-card p-0 z-[100]"
                         >
                             <Calendar
                                 mode="single"

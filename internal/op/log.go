@@ -192,21 +192,14 @@ func RelayLogActiveUpdateFtut(id int64, ftut int) {
 	})
 }
 
-// RelayLogActiveRemove 移除活跃请求并设置最终状态
-func RelayLogActiveRemove(id int64, status model.RelayStatus) {
+// RelayLogActiveRemove 移除活跃请求并发送最终日志数据
+func RelayLogActiveRemove(id int64, finalLog model.RelayLog) {
 	activeRelayLogsLock.Lock()
-	log, exists := activeRelayLogs[id]
-	if exists {
-		// 设置最终状态
-		log.Status = status
-		delete(activeRelayLogs, id)
-	}
+	delete(activeRelayLogs, id)
 	activeRelayLogsLock.Unlock()
 
-	if exists {
-		// 通知订阅者该请求已完成（带最终状态）
-		notifyActiveSubscribers(log)
-	}
+	// 通知订阅者该请求已完成（带完整最终数据）
+	notifyActiveSubscribers(finalLog)
 }
 
 // RelayLogActiveList 获取当前活跃请求列表

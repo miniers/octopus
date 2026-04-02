@@ -124,9 +124,69 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 		finalStatus = model.RelayStatusSuccess
 	}
 
-	// 移除活跃请求记录并设置最终状态
-	op.RelayLogActiveRemove(m.ID, finalStatus)
+	channelID, channelName := finalChannel(attempts)
 
+	// 构建完整的最终日志数据
+	actualModel := m.ActualModel
+	if actualModel == "" {
+		actualModel = m.RequestModel
+	}
+
+	finalLog := model.RelayLog{
+		ID:               m.ID,
+		Time:             m.StartTime.Unix(),
+		RequestModelName: m.RequestModel,
+		ChannelName:      channelName,
+		ChannelId:        channelID,
+		ActualModelName:  actualModel,
+		UseTime:          int(duration.Milliseconds()),
+		Attempts:         attempts,
+		TotalAttempts:    len(attempts),
+		Status:           finalStatus,
+	}
+
+	// 首字时间
+	if !m.FirstTokenTime.IsZero() {
+		finalLog.Ftut = int(m.FirstTokenTime.Sub(m.StartTime).Milliseconds())
+	}
+
+	// Usage
+	if m.InternalResponse != nil && m.InternalResponse.Usage != nil {
+		finalLog.InputTokens = int(m.InternalResponse.Usage.PromptTokens)
+		finalLog.OutputTokens = int(m.InternalResponse.Usage.CompletionTokens)
+		finalLog.Cost = m.Stats.InputCost + m.Stats.OutputCost
+	}
+
+	// 请求内容
+	if m.InternalRequest != nil {
+		if reqJSON, jsonErr := json.Marshal(m.InternalRequest); jsonErr == nil {
+			finalLog.RequestContent = string(reqJSON)
+		}
+	}
+
+	// 响应内容
+	if m.InternalResponse != nil {
+		respForLog := m.filterResponseForLog(m.InternalResponse)
+		if respJSON, jsonErr := json.Marshal(respForLog); jsonErr == nil {
+			if m.InternalResponse.Usage != nil && m.InternalResponse.Usage.AnthropicUsage {
+				respStr := string(respJSON)
+				old := `"usage":{`
+				insert := fmt.Sprintf(`"usage":{"cache_creation_input_tokens":%d,`, m.InternalResponse.Usage.CacheCreationInputTokens)
+				respJSON = []byte(strings.Replace(respStr, old, insert, 1))
+			}
+			finalLog.ResponseContent = string(respJSON)
+		}
+	}
+
+	// 错误信息
+	if err != nil {
+		finalLog.Error = err.Error()
+	}
+
+	// 先通知前端完整的最终日志（这样活跃请求能正确过渡到完成状态）
+	op.RelayLogActiveRemove(m.ID, finalLog)
+
+	// 更新统计
 	globalStats := model.StatsMetrics{
 		WaitTime:    duration.Milliseconds(),
 		InputToken:  m.Stats.InputToken,
@@ -140,7 +200,6 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 		globalStats.RequestFailed = 1
 	}
 
-	channelID, channelName := finalChannel(attempts)
 	op.StatsTotalUpdate(globalStats)
 	op.StatsHourlyUpdate(globalStats)
 	op.StatsDailyUpdate(context.Background(), globalStats)
@@ -153,7 +212,10 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 		m.Stats.InputCost, m.Stats.OutputCost, m.Stats.InputCost+m.Stats.OutputCost,
 		len(attempts))
 
-	m.saveLog(ctx, err, duration, attempts, channelID, channelName, success)
+	// 保存到数据库
+	if logErr := op.RelayLogAdd(ctx, finalLog); logErr != nil {
+		log.Warnf("failed to save relay log: %v", logErr)
+	}
 }
 
 func finalChannel(attempts []model.ChannelAttempt) (int, string) {
@@ -170,74 +232,6 @@ func finalChannel(attempts []model.ChannelAttempt) (int, string) {
 		}
 	}
 	return lastID, lastName
-}
-
-func (m *RelayMetrics) saveLog(ctx context.Context, err error, duration time.Duration, attempts []model.ChannelAttempt, channelID int, channelName string, success bool) {
-	actualModel := m.ActualModel
-	if actualModel == "" {
-		actualModel = m.RequestModel
-	}
-
-	relayLog := model.RelayLog{
-		ID:               m.ID,
-		Time:             m.StartTime.Unix(),
-		RequestModelName: m.RequestModel,
-		ChannelName:      channelName,
-		ChannelId:        channelID,
-		ActualModelName:  actualModel,
-		UseTime:          int(duration.Milliseconds()),
-		Attempts:         attempts,
-		TotalAttempts:    len(attempts),
-	}
-
-	// 设置状态
-	if success {
-		relayLog.Status = model.RelayStatusSuccess
-	} else {
-		relayLog.Status = model.RelayStatusFailed
-	}
-
-	// 首字时间
-	if !m.FirstTokenTime.IsZero() {
-		relayLog.Ftut = int(m.FirstTokenTime.Sub(m.StartTime).Milliseconds())
-	}
-
-	// Usage
-	if m.InternalResponse != nil && m.InternalResponse.Usage != nil {
-		relayLog.InputTokens = int(m.InternalResponse.Usage.PromptTokens)
-		relayLog.OutputTokens = int(m.InternalResponse.Usage.CompletionTokens)
-		relayLog.Cost = m.Stats.InputCost + m.Stats.OutputCost
-	}
-
-	// 请求内容
-	if m.InternalRequest != nil {
-		if reqJSON, jsonErr := json.Marshal(m.InternalRequest); jsonErr == nil {
-			relayLog.RequestContent = string(reqJSON)
-		}
-	}
-
-	// 响应内容
-	if m.InternalResponse != nil {
-		respForLog := m.filterResponseForLog(m.InternalResponse)
-		if respJSON, jsonErr := json.Marshal(respForLog); jsonErr == nil {
-			if m.InternalResponse.Usage != nil && m.InternalResponse.Usage.AnthropicUsage {
-				respStr := string(respJSON)
-				old := `"usage":{`
-				insert := fmt.Sprintf(`"usage":{"cache_creation_input_tokens":%d,`, m.InternalResponse.Usage.CacheCreationInputTokens)
-				respJSON = []byte(strings.Replace(respStr, old, insert, 1))
-			}
-			relayLog.ResponseContent = string(respJSON)
-		}
-	}
-
-	// 错误信息
-	if err != nil {
-		relayLog.Error = err.Error()
-	}
-
-	if logErr := op.RelayLogAdd(ctx, relayLog); logErr != nil {
-		log.Warnf("failed to save relay log: %v", logErr)
-	}
 }
 
 // filterResponseForLog 创建响应的浅拷贝，过滤掉 images、MultipleContent 中的图片数据和 Audio.Data 以减少存储压力

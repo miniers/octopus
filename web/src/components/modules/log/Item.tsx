@@ -562,10 +562,21 @@ export function ActiveLogCard({ log }: ActiveLogCardProps) {
                             <span>{log.output_tokens.toLocaleString()}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
-                            <Loader2 className={cn("size-3.5 shrink-0 animate-spin", statusColor)} />
-                            <span className={cn("font-medium", statusColor)}>
-                                {isPending ? t('pending') : t('running')}
-                            </span>
+                            {log.ftut > 0 ? (
+                                <>
+                                    <Zap className="size-3.5 shrink-0 text-yellow-500" />
+                                    <span className="text-yellow-600 dark:text-yellow-400">
+                                        {t('firstToken')}: {formatDuration(log.ftut)}
+                                    </span>
+                                </>
+                            ) : (
+                                <>
+                                    <Loader2 className={cn("size-3.5 shrink-0 animate-spin", statusColor)} />
+                                    <span className={cn("font-medium", statusColor)}>
+                                        {isPending ? t('pending') : t('running')}
+                                    </span>
+                                </>
+                            )}
                         </div>
                     </div>
                 </div>

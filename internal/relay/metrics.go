@@ -79,6 +79,9 @@ func (m *RelayMetrics) UpdateActiveTokens(inputTokens, outputTokens int) {
 
 func (m *RelayMetrics) SetFirstTokenTime(t time.Time) {
 	m.FirstTokenTime = t
+	// 实时更新活跃请求的首字时间
+	ftut := int(t.Sub(m.StartTime).Milliseconds())
+	op.RelayLogActiveUpdateFtut(m.ID, ftut)
 }
 
 func (m *RelayMetrics) SetInternalResponse(resp *transformerModel.InternalLLMResponse, actualModel string, discount float64) {

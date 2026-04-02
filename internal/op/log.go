@@ -185,6 +185,13 @@ func RelayLogActiveUpdateTokens(id int64, inputTokens, outputTokens int) {
 	})
 }
 
+// RelayLogActiveUpdateFtut 更新活跃请求的首字时间
+func RelayLogActiveUpdateFtut(id int64, ftut int) {
+	RelayLogActiveUpdate(id, func(log *model.RelayLog) {
+		log.Ftut = ftut
+	})
+}
+
 // RelayLogActiveRemove 移除活跃请求并设置最终状态
 func RelayLogActiveRemove(id int64, status model.RelayStatus) {
 	activeRelayLogsLock.Lock()

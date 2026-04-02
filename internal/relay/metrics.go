@@ -58,18 +58,8 @@ func (m *RelayMetrics) CreateActiveLog() {
 		Time:             m.StartTime.Unix(),
 		RequestModelName: m.RequestModel,
 		Status:           model.RelayStatusPending,
-	}
-
-	// 尝试序列化请求内容（简化版，仅保留基本信息）
-	if m.InternalRequest != nil {
-		// 只记录模型名称和基本参数，不记录完整消息内容
-		simplifiedReq := map[string]interface{}{
-			"model":  m.InternalRequest.Model,
-			"stream": m.InternalRequest.Stream != nil && *m.InternalRequest.Stream,
-		}
-		if reqJSON, jsonErr := json.Marshal(simplifiedReq); jsonErr == nil {
-			relayLog.RequestContent = string(reqJSON)
-		}
+		// 注意：活跃请求不存储请求内容，避免与最终日志重复
+		// 请求内容只在最终保存时记录
 	}
 
 	op.RelayLogActiveCreate(relayLog)

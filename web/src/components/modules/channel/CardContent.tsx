@@ -9,13 +9,17 @@ import {
     Activity,
     TrendingUp,
     Globe,
-    Key
+    Key,
+    Copy
 } from 'lucide-react';
 import { useUpdateChannel, useDeleteChannel, type Channel, type UpdateChannelRequest } from '@/api/endpoints/channel';
 import {
     MorphingDialogTitle,
     MorphingDialogDescription,
     MorphingDialogClose,
+    MorphingDialog,
+    MorphingDialogContainer,
+    MorphingDialogContent,
     useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContents, TabsContent } from '@/components/animate-ui/components/animate/tabs';
@@ -27,6 +31,7 @@ import { ModelTabContent } from './ModelTabContent';
 import { formatMoney } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { CreateDialogContent } from './Create';
 
 export function CardContent({ channel, stats }: { channel: Channel; stats: StatsMetricsFormatted }) {
     const { setIsOpen } = useMorphingDialog();
@@ -34,6 +39,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
     const deleteChannel = useDeleteChannel();
     const [isEditing, setIsEditing] = useState(false);
     const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+    const [showCopyDialog, setShowCopyDialog] = useState(false);
     const [formData, setFormData] = useState<ChannelFormData>({
         name: channel.name,
         type: channel.type,
@@ -59,6 +65,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
         auto_sync: channel.auto_sync,
         auto_group: channel.auto_group,
         match_regex: channel.match_regex ?? '',
+        discount: channel.discount ?? 1.0,
     });
     const t = useTranslations('channel.detail');
 
@@ -117,6 +124,10 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
             req.match_regex = nextMatchRegex;
         }
 
+        if (formData.discount !== channel.discount) {
+            req.discount = formData.discount;
+        }
+
         const originalKeys = channel.keys;
         const originalByID = new Map(originalKeys.map((k) => [k.id, k]));
         const nextKeys = formData.keys ?? [];
@@ -162,6 +173,10 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
         setTimeout(() => {
             deleteChannel.mutate(channel.id);
         }, 300);
+    };
+
+    const handleCopy = () => {
+        setShowCopyDialog(true);
     };
 
     return (
@@ -448,13 +463,21 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                             )}
 
                             {/* 操作按钮 */}
-                            <div className="grid gap-3 sm:grid-cols-2 pt-2">
+                            <div className="grid gap-3 sm:grid-cols-3 pt-2">
                                 <Button
                                     onClick={() => (isConfirmingDelete ? setIsConfirmingDelete(false) : setIsEditing(true))}
                                     variant={isConfirmingDelete ? 'secondary' : 'default'}
                                     className="w-full rounded-2xl h-12"
                                 >
                                     {isConfirmingDelete ? t('actions.cancel') : t('actions.edit')}
+                                </Button>
+                                <Button
+                                    onClick={handleCopy}
+                                    variant="secondary"
+                                    className="w-full rounded-2xl h-12"
+                                >
+                                    <Copy className="size-4" />
+                                    {t('actions.copy')}
                                 </Button>
                                 <Button
                                     onClick={handleDeleteClick}
@@ -488,6 +511,42 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                     </TabsContents>
                 </Tabs>
             </MorphingDialogDescription>
+
+            {/* 复制弹窗 */}
+            {showCopyDialog && (
+                <MorphingDialog open={showCopyDialog} onOpenChange={setShowCopyDialog}>
+                    <MorphingDialogContainer>
+                        <MorphingDialogContent className="w-fit max-w-full bg-card text-card-foreground px-6 py-4 rounded-3xl custom-shadow max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden">
+                            <CreateDialogContent
+                                initialData={{
+                                    name: `${channel.name} (Copy)`,
+                                    type: channel.type,
+                                    enabled: channel.enabled,
+                                    base_urls: channel.base_urls?.length ? channel.base_urls : [{ url: '', delay: 0 }],
+                                    custom_header: channel.custom_header ?? [],
+                                    channel_proxy: channel.channel_proxy ?? '',
+                                    param_override: channel.param_override ?? '',
+                                    keys: channel.keys.length > 0
+                                        ? channel.keys.map((k) => ({
+                                            enabled: k.enabled,
+                                            channel_key: k.channel_key,
+                                            remark: k.remark,
+                                        }))
+                                        : [{ enabled: true, channel_key: '', remark: '' }],
+                                    model: channel.model,
+                                    custom_model: channel.custom_model,
+                                    proxy: channel.proxy,
+                                    auto_sync: channel.auto_sync,
+                                    auto_group: channel.auto_group,
+                                    match_regex: channel.match_regex ?? '',
+                                    discount: channel.discount ?? 1.0,
+                                }}
+                                onClose={() => setShowCopyDialog(false)}
+                            />
+                        </MorphingDialogContent>
+                    </MorphingDialogContainer>
+                </MorphingDialog>
+            )}
         </>
     );
 }

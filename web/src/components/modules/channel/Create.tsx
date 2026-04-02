@@ -9,24 +9,30 @@ import { useCreateChannel, ChannelType, AutoGroupType } from '@/api/endpoints/ch
 import { useTranslations } from 'next-intl';
 import { ChannelForm, type ChannelFormData } from './Form';
 
-export function CreateDialogContent() {
+interface CreateDialogContentProps {
+    initialData?: Partial<ChannelFormData>;
+    onClose?: () => void;
+}
+
+export function CreateDialogContent({ initialData, onClose }: CreateDialogContentProps = {}) {
     const { setIsOpen } = useMorphingDialog();
     const createChannel = useCreateChannel();
     const [formData, setFormData] = useState<ChannelFormData>({
-        name: '',
-        type: ChannelType.OpenAIChat,
-        base_urls: [{ url: '', delay: 0 }],
-        custom_header: [],
-        channel_proxy: '',
-        param_override: '',
-        keys: [{ enabled: true, channel_key: '', remark: '' }],
-        model: '',
-        custom_model: '',
-        auto_sync: false,
-        auto_group: AutoGroupType.None,
-        enabled: true,
-        proxy: false,
-        match_regex: '',
+        name: initialData?.name ?? '',
+        type: initialData?.type ?? ChannelType.OpenAIChat,
+        base_urls: initialData?.base_urls ?? [{ url: '', delay: 0 }],
+        custom_header: initialData?.custom_header ?? [],
+        channel_proxy: initialData?.channel_proxy ?? '',
+        param_override: initialData?.param_override ?? '',
+        keys: initialData?.keys ?? [{ enabled: true, channel_key: '', remark: '' }],
+        model: initialData?.model ?? '',
+        custom_model: initialData?.custom_model ?? '',
+        auto_sync: initialData?.auto_sync ?? false,
+        auto_group: initialData?.auto_group ?? AutoGroupType.None,
+        enabled: initialData?.enabled ?? true,
+        proxy: initialData?.proxy ?? false,
+        match_regex: initialData?.match_regex ?? '',
+        discount: initialData?.discount ?? 1.0,
     });
     const t = useTranslations('channel.create');
 
@@ -61,6 +67,7 @@ export function CreateDialogContent() {
                 channel_proxy: channelProxy,
                 param_override: paramOverride,
                 match_regex: formData.match_regex.trim(),
+                discount: formData.discount,
             },
             {
                 onSuccess: () => {
@@ -79,8 +86,13 @@ export function CreateDialogContent() {
                         enabled: true,
                         proxy: false,
                         match_regex: '',
+                        discount: 1.0,
                     });
-                    setIsOpen(false);
+                    if (onClose) {
+                        onClose();
+                    } else {
+                        setIsOpen(false);
+                    }
                 }
             });
     };

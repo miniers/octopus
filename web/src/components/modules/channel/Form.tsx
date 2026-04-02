@@ -43,6 +43,7 @@ export interface ChannelFormData {
     auto_sync: boolean;
     auto_group: AutoGroupType;
     match_regex: string;
+    discount: number;
 }
 
 export interface ChannelFormProps {
@@ -1074,6 +1075,32 @@ export function ChannelForm({
                                 placeholder={t('paramOverridePlaceholder')}
                                 className="min-h-28 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             />
+                        </div>
+
+                        <div className="space-y-2">
+                            <label htmlFor={`${idPrefix}-discount`} className="text-sm font-medium text-card-foreground">
+                                {t('discount')}
+                            </label>
+                            <Input
+                                id={`${idPrefix}-discount`}
+                                type="text"
+                                inputMode="decimal"
+                                value={formData.discount}
+                                onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '' || val === '-') {
+                                        onFormDataChange({ ...formData, discount: 1.0 });
+                                    } else {
+                                        const parsed = parseFloat(val);
+                                        if (!isNaN(parsed)) {
+                                            onFormDataChange({ ...formData, discount: parsed });
+                                        }
+                                    }
+                                }}
+                                placeholder={t('discountPlaceholder')}
+                                className="rounded-xl"
+                            />
+                            <p className="text-xs text-muted-foreground">{t('discountHint')}</p>
                         </div>
                     </AccordionContent>
                 </AccordionItem>

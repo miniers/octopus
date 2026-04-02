@@ -185,17 +185,19 @@ func RelayLogActiveUpdateTokens(id int64, inputTokens, outputTokens int) {
 	})
 }
 
-// RelayLogActiveRemove 移除活跃请求
-func RelayLogActiveRemove(id int64) {
+// RelayLogActiveRemove 移除活跃请求并设置最终状态
+func RelayLogActiveRemove(id int64, status model.RelayStatus) {
 	activeRelayLogsLock.Lock()
 	log, exists := activeRelayLogs[id]
 	if exists {
+		// 设置最终状态
+		log.Status = status
 		delete(activeRelayLogs, id)
 	}
 	activeRelayLogsLock.Unlock()
 
 	if exists {
-		// 通知订阅者该请求已完成（状态已更新）
+		// 通知订阅者该请求已完成（带最终状态）
 		notifyActiveSubscribers(log)
 	}
 }

@@ -125,8 +125,14 @@ func (m *RelayMetrics) SetInternalResponse(resp *transformerModel.InternalLLMRes
 func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attempts []model.ChannelAttempt) {
 	duration := time.Since(m.StartTime)
 
-	// 移除活跃请求记录
-	op.RelayLogActiveRemove(m.ID)
+	// 确定最终状态
+	finalStatus := model.RelayStatusFailed
+	if success {
+		finalStatus = model.RelayStatusSuccess
+	}
+
+	// 移除活跃请求记录并设置最终状态
+	op.RelayLogActiveRemove(m.ID, finalStatus)
 
 	globalStats := model.StatsMetrics{
 		WaitTime:    duration.Milliseconds(),

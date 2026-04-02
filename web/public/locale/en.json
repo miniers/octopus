@@ -440,7 +440,9 @@
       "retryDetails": "Retry Details",
       "attempts": "attempts",
       "success": "Success",
-      "failed": "Failed"
+      "failed": "Failed",
+      "pending": "Pending",
+      "running": "Running"
     }
   },
   "channel": {
@@ -489,7 +491,8 @@
         "saving": "Saving...",
         "delete": "Delete",
         "confirmDelete": "Confirm Delete",
-        "deleting": "Deleting..."
+        "deleting": "Deleting...",
+        "copy": "Copy"
       }
     },
     "create": {
@@ -584,7 +587,15 @@
       "antigravityOpenAgain": "Open Authorization Page Again",
       "antigravitySuccess": "Authorized, token has been filled automatically",
       "antigravityRetry": "Retry Authorization",
-      "antigravityAuthFailed": "Antigravity authorization failed"
+      "antigravityAuthFailed": "Antigravity authorization failed",
+      "discount": "Discount",
+      "discountPlaceholder": "e.g. 0.8 for 80%",
+      "discountHint": "Value >= 0, applied to billing calculations (1 = no discount, >1 = premium)",
+      "modelMapping": "Model Mapping",
+      "modelMappingAdd": "Add Mapping",
+      "modelMappingFrom": "From (request model)",
+      "modelMappingTo": "To (actual model)",
+      "modelMappingHint": "Map incoming model names to actual model names sent to upstream"
     },
     "models": {
       "selectAll": "Select All",

@@ -25,6 +25,11 @@ export interface ChannelAttempt {
 }
 
 /**
+ * 日志状态
+ */
+export type RelayStatus = 'pending' | 'running' | 'success' | 'failed';
+
+/**
  * 日志数据
  */
 export interface RelayLog {
@@ -42,6 +47,7 @@ export interface RelayLog {
     request_content: string;     // 请求内容
     response_content: string;    // 响应内容
     error: string;               // 错误信息
+    status: RelayStatus;         // 请求状态
     attempts?: ChannelAttempt[]; // 所有尝试记录
     total_attempts?: number;     // 总尝试次数
 }
@@ -86,12 +92,16 @@ const logsInfiniteQueryKey = (pageSize: number) => ['logs', 'infinite', pageSize
 /**
  * 日志管理 Hook
  * 整合初始加载、SSE 实时推送、滚动加载更多
+ * 支持活跃请求（pending/running）和完成日志（success/failed）
  * 
  * @example
- * const { logs, isConnected, hasMore, isLoadingMore, loadMore, clear } = useLogs();
+ * const { logs, activeLogs, isConnected, hasMore, isLoadingMore, loadMore, clear } = useLogs();
  * 
  * // logs 自动包含历史日志和实时日志，按时间倒序
  * logs.forEach(log => console.log(log.request_model_name));
+ * 
+ * // 活跃请求单独列出
+ * activeLogs.forEach(log => console.log(log.status));
  * 
  * // 滚动到底部时加载更多
  * if (hasMore && !isLoadingMore) loadMore();
@@ -101,6 +111,7 @@ export function useLogs(options: { pageSize?: number } = {}) {
 
     const [isConnected, setIsConnected] = useState(false);
     const [error, setError] = useState<Error | null>(null);
+    const [activeLogs, setActiveLogs] = useState<RelayLog[]>([]);
     const eventSourceRef = useRef<EventSource | null>(null);
 
     const queryClient = useQueryClient();
@@ -170,20 +181,43 @@ export function useLogs(options: { pageSize?: number } = {}) {
                 eventSource.onmessage = (event) => {
                     try {
                         const log: RelayLog = JSON.parse(event.data);
-                        queryClient.setQueryData(
-                            logsInfiniteQueryKey(pageSize),
-                            (old: InfiniteData<RelayLog[], number> | undefined) => {
-                                if (!old) {
-                                    return { pages: [[log]], pageParams: [1] };
+                        
+                        // 判断是活跃请求更新还是完成日志
+                        const isActive = log.status === 'pending' || log.status === 'running';
+                        
+                        if (isActive) {
+                            // 活跃请求：更新 activeLogs
+                            setActiveLogs(prev => {
+                                const existing = prev.findIndex(x => x.id === log.id);
+                                if (existing >= 0) {
+                                    // 更新现有活跃请求
+                                    const updated = [...prev];
+                                    updated[existing] = { ...updated[existing], ...log };
+                                    return updated;
+                                } else {
+                                    // 添加新的活跃请求
+                                    return [log, ...prev];
                                 }
+                            });
+                        } else {
+                            // 完成日志：从 activeLogs 移除，添加到日志列表
+                            setActiveLogs(prev => prev.filter(x => x.id !== log.id));
+                            
+                            queryClient.setQueryData(
+                                logsInfiniteQueryKey(pageSize),
+                                (old: InfiniteData<RelayLog[], number> | undefined) => {
+                                    if (!old) {
+                                        return { pages: [[log]], pageParams: [1] };
+                                    }
 
-                                const exists = old.pages.some((p) => p?.some((x) => x.id === log.id));
-                                if (exists) return old;
+                                    const exists = old.pages.some((p) => p?.some((x) => x.id === log.id));
+                                    if (exists) return old;
 
-                                const firstPage = old.pages[0] ?? [];
-                                return { ...old, pages: [[log, ...firstPage], ...old.pages.slice(1)] };
-                            }
-                        );
+                                    const firstPage = old.pages[0] ?? [];
+                                    return { ...old, pages: [[log, ...firstPage], ...old.pages.slice(1)] };
+                                }
+                            );
+                        }
                     } catch (e) {
                         logger.error('解析日志数据失败:', e);
                     }
@@ -214,10 +248,12 @@ export function useLogs(options: { pageSize?: number } = {}) {
 
     const clear = useCallback(() => {
         queryClient.removeQueries({ queryKey: logsInfiniteQueryKey(pageSize) });
+        setActiveLogs([]);
     }, [pageSize, queryClient]);
 
     return {
         logs,
+        activeLogs,
         isConnected,
         error,
         hasMore: !!logsQuery.hasNextPage,

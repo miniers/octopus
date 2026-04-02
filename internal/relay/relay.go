@@ -58,6 +58,9 @@ func Handler(inboundType inbound.InboundType, c *gin.Context) {
 	// 初始化 Metrics
 	metrics := NewRelayMetrics(apiKeyID, requestModel, internalRequest)
 
+	// 创建活跃请求记录（实时日志）
+	metrics.CreateActiveLog()
+
 	// 请求级上下文
 	req := &relayRequest{
 		c:               c,
@@ -126,8 +129,19 @@ func Handler(inboundType inbound.InboundType, c *gin.Context) {
 		// 设置实际模型
 		internalRequest.Model = item.ModelName
 
+		// 应用模型映射
+		if len(channel.ModelMapping) > 0 {
+			for _, mapping := range channel.ModelMapping {
+				if mapping.From == internalRequest.Model {
+					internalRequest.Model = mapping.To
+					log.Infof("model mapping applied: %s -> %s", mapping.From, mapping.To)
+					break
+				}
+			}
+		}
+
 		log.Infof("request model %s, mode: %d, forwarding to channel: %s model: %s (attempt %d/%d, sticky=%t)",
-			requestModel, group.Mode, channel.Name, item.ModelName,
+			requestModel, group.Mode, channel.Name, internalRequest.Model,
 			iter.Index()+1, iter.Len(), iter.IsSticky())
 
 		// 构造尝试级上下文 -- 只写变化的 4 个字段
@@ -274,8 +288,12 @@ func (ra *relayAttempt) forward() (int, error) {
 		return 0, fmt.Errorf("upstream error: %d: %s", response.StatusCode, string(body))
 	}
 
+	// 设置活跃请求为运行中状态（连接已建立）
+	isStream := ra.internalRequest.Stream != nil && *ra.internalRequest.Stream
+	ra.metrics.SetRunning(ra.channel.Name, ra.channel.ID, ra.internalRequest.Model)
+
 	// 处理响应
-	if ra.internalRequest.Stream != nil && *ra.internalRequest.Stream {
+	if isStream {
 		if err := ra.handleStreamResponse(ctx, response); err != nil {
 			return 0, err
 		}
@@ -335,6 +353,8 @@ func (ra *relayAttempt) handleStreamResponse(ctx context.Context, response *http
 	ra.c.Header("X-Accel-Buffering", "no")
 
 	firstToken := true
+	chunkCount := 0
+	const updateInterval = 10 // 每 10 个 chunk 更新一次活跃日志
 
 	type sseReadResult struct {
 		data string
@@ -421,6 +441,12 @@ func (ra *relayAttempt) handleStreamResponse(ctx context.Context, response *http
 				return nil
 			}
 			ra.c.Writer.Flush()
+
+			// 定期更新活跃日志的 chunk 计数
+			chunkCount++
+			if chunkCount%updateInterval == 0 {
+				ra.metrics.UpdateActiveTokens(0, chunkCount)
+			}
 		}
 	}
 }
@@ -470,5 +496,9 @@ func (ra *relayAttempt) collectResponse() {
 		return
 	}
 
-	ra.metrics.SetInternalResponse(internalResponse, ra.internalRequest.Model)
+	discount := ra.channel.Discount
+	if discount <= 0 {
+		discount = 1.0
+	}
+	ra.metrics.SetInternalResponse(internalResponse, ra.internalRequest.Model, discount)
 }

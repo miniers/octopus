@@ -15,6 +15,7 @@ import (
 
 const relayLogMaxSize = 20
 const relayLogMaxSizeNoDB = 100 // 当不保存到数据库时，允许更大的缓存用于实时查询
+const maxActiveRelayLogs = 100  // 最大活跃请求数量
 
 var relayLogCache = make([]model.RelayLog, 0, relayLogMaxSize)
 var relayLogCacheLock sync.Mutex
@@ -26,6 +27,12 @@ var relayLogSubscribersLock sync.RWMutex
 
 var relayLogStreamTokens = make(map[string]struct{})
 var relayLogStreamTokensLock sync.RWMutex
+
+// 活跃请求跟踪（内存中，不持久化）
+var activeRelayLogs = make(map[int64]model.RelayLog)
+var activeRelayLogsLock sync.RWMutex
+var activeRelayLogSubscribers = make(map[chan model.RelayLog]struct{})
+var activeRelayLogSubscribersLock sync.RWMutex
 
 func RelayLogStreamTokenCreate() (string, error) {
 	bytes := make([]byte, 32)
@@ -79,6 +86,134 @@ func notifySubscribers(relayLog model.RelayLog) {
 		default:
 		}
 	}
+}
+
+// RelayLogActiveSubscribe 订阅活跃请求更新
+func RelayLogActiveSubscribe() chan model.RelayLog {
+	ch := make(chan model.RelayLog, 10)
+	activeRelayLogSubscribersLock.Lock()
+	activeRelayLogSubscribers[ch] = struct{}{}
+	activeRelayLogSubscribersLock.Unlock()
+
+	// 发送当前所有活跃请求
+	activeRelayLogsLock.RLock()
+	for _, log := range activeRelayLogs {
+		select {
+		case ch <- log:
+		default:
+		}
+	}
+	activeRelayLogsLock.RUnlock()
+
+	return ch
+}
+
+// RelayLogActiveUnsubscribe 取消订阅活跃请求
+func RelayLogActiveUnsubscribe(ch chan model.RelayLog) {
+	activeRelayLogSubscribersLock.Lock()
+	delete(activeRelayLogSubscribers, ch)
+	activeRelayLogSubscribersLock.Unlock()
+	close(ch)
+}
+
+// notifyActiveSubscribers 通知活跃请求订阅者
+func notifyActiveSubscribers(relayLog model.RelayLog) {
+	activeRelayLogSubscribersLock.RLock()
+	defer activeRelayLogSubscribersLock.RUnlock()
+
+	for ch := range activeRelayLogSubscribers {
+		select {
+		case ch <- relayLog:
+		default:
+		}
+	}
+}
+
+// RelayLogActiveCreate 创建活跃请求记录
+func RelayLogActiveCreate(relayLog model.RelayLog) {
+	relayLog.Status = model.RelayStatusPending
+
+	activeRelayLogsLock.Lock()
+	// 清理最旧的活跃请求（如果超过限制）
+	if len(activeRelayLogs) >= maxActiveRelayLogs {
+		var oldestID int64
+		var oldestTime int64 = 1<<63 - 1
+		for id, log := range activeRelayLogs {
+			if log.Time < oldestTime {
+				oldestTime = log.Time
+				oldestID = id
+			}
+		}
+		delete(activeRelayLogs, oldestID)
+	}
+	activeRelayLogs[relayLog.ID] = relayLog
+	activeRelayLogsLock.Unlock()
+
+	notifyActiveSubscribers(relayLog)
+}
+
+// RelayLogActiveUpdate 更新活跃请求状态
+func RelayLogActiveUpdate(id int64, updates func(*model.RelayLog)) {
+	activeRelayLogsLock.Lock()
+	log, exists := activeRelayLogs[id]
+	if !exists {
+		activeRelayLogsLock.Unlock()
+		return
+	}
+	updates(&log)
+	activeRelayLogs[id] = log
+	activeRelayLogsLock.Unlock()
+
+	notifyActiveSubscribers(log)
+}
+
+// RelayLogActiveSetRunning 设置活跃请求为运行中状态
+func RelayLogActiveSetRunning(id int64, channelName string, channelID int, actualModel string) {
+	RelayLogActiveUpdate(id, func(log *model.RelayLog) {
+		log.Status = model.RelayStatusRunning
+		log.ChannelName = channelName
+		log.ChannelId = channelID
+		log.ActualModelName = actualModel
+	})
+}
+
+// RelayLogActiveUpdateTokens 更新活跃请求的 token 数
+func RelayLogActiveUpdateTokens(id int64, inputTokens, outputTokens int) {
+	RelayLogActiveUpdate(id, func(log *model.RelayLog) {
+		log.InputTokens = inputTokens
+		log.OutputTokens = outputTokens
+	})
+}
+
+// RelayLogActiveRemove 移除活跃请求
+func RelayLogActiveRemove(id int64) {
+	activeRelayLogsLock.Lock()
+	log, exists := activeRelayLogs[id]
+	if exists {
+		delete(activeRelayLogs, id)
+	}
+	activeRelayLogsLock.Unlock()
+
+	if exists {
+		// 通知订阅者该请求已完成（状态已更新）
+		notifyActiveSubscribers(log)
+	}
+}
+
+// RelayLogActiveList 获取当前活跃请求列表
+func RelayLogActiveList() []model.RelayLog {
+	activeRelayLogsLock.RLock()
+	result := make([]model.RelayLog, 0, len(activeRelayLogs))
+	for _, log := range activeRelayLogs {
+		result = append(result, log)
+	}
+	activeRelayLogsLock.RUnlock()
+
+	// 按时间倒序排列
+	for i, j := 0, len(result)-1; i < j; i, j = i+1, j-1 {
+		result[i], result[j] = result[j], result[i]
+	}
+	return result
 }
 
 func relayLogFlushToDB(ctx context.Context) error {

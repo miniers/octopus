@@ -440,7 +440,9 @@
       "retryDetails": "重試詳情",
       "attempts": "次嘗試",
       "success": "成功",
-      "failed": "失敗"
+      "failed": "失敗",
+      "pending": "等待中",
+      "running": "進行中"
     }
   },
   "channel": {
@@ -489,7 +491,8 @@
         "saving": "儲存中...",
         "delete": "刪除",
         "confirmDelete": "確認刪除",
-        "deleting": "刪除中..."
+        "deleting": "刪除中...",
+        "copy": "複製"
       }
     },
     "create": {
@@ -584,7 +587,15 @@
       "antigravityOpenAgain": "重新開啟授權頁面",
       "antigravitySuccess": "授權成功，Token 已自動填入",
       "antigravityRetry": "重新授權",
-      "antigravityAuthFailed": "Antigravity 授權失敗"
+      "antigravityAuthFailed": "Antigravity 授權失敗",
+      "discount": "折扣",
+      "discountPlaceholder": "例如 0.8 表示 80%",
+      "discountHint": "取值 >= 0，用於費用計算（1 = 無折扣，>1 = 溢價）",
+      "modelMapping": "模型映射",
+      "modelMappingAdd": "添加映射",
+      "modelMappingFrom": "從（請求模型）",
+      "modelMappingTo": "到（實際模型）",
+      "modelMappingHint": "將請求中的模型名稱映射為實際發送給上游的模型名稱"
     },
     "models": {
       "selectAll": "全選",

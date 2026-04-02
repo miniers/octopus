@@ -10,6 +10,16 @@ const (
 	AttemptSkipped      AttemptStatus = "skipped"       // 其他原因跳过（禁用、无Key、类型不兼容等）
 )
 
+// RelayStatus 请求状态
+type RelayStatus string
+
+const (
+	RelayStatusPending RelayStatus = "pending" // 等待中
+	RelayStatusRunning RelayStatus = "running" // 进行中
+	RelayStatusSuccess RelayStatus = "success" // 成功
+	RelayStatusFailed  RelayStatus = "failed"  // 失败
+)
+
 // ChannelAttempt 记录单次渠道尝试的决策和结果
 type ChannelAttempt struct {
 	ChannelID    int           `json:"channel_id"`
@@ -38,6 +48,7 @@ type RelayLog struct {
 	RequestContent   string           `json:"request_content"`                          // 请求内容
 	ResponseContent  string           `json:"response_content"`                         // 响应内容
 	Error            string           `json:"error"`                                    // 错误信息
+	Status           RelayStatus      `json:"status"`                                   // 请求状态
 	Attempts         []ChannelAttempt `json:"attempts" gorm:"serializer:json"`          // 所有尝试记录
 	TotalAttempts    int              `json:"total_attempts"`                           // 总尝试次数
 }

@@ -440,7 +440,9 @@
       "retryDetails": "重试详情",
       "attempts": "次尝试",
       "success": "成功",
-      "failed": "失败"
+      "failed": "失败",
+      "pending": "等待中",
+      "running": "进行中"
     }
   },
   "channel": {
@@ -489,7 +491,8 @@
         "saving": "保存中...",
         "delete": "删除",
         "confirmDelete": "确认删除",
-        "deleting": "删除中..."
+        "deleting": "删除中...",
+        "copy": "复制"
       }
     },
     "create": {
@@ -584,7 +587,15 @@
       "antigravityOpenAgain": "重新打开授权页面",
       "antigravitySuccess": "授权成功，Token 已自动填入",
       "antigravityRetry": "重新授权",
-      "antigravityAuthFailed": "Antigravity 授权失败"
+      "antigravityAuthFailed": "Antigravity 授权失败",
+      "discount": "折扣",
+      "discountPlaceholder": "例如 0.8 表示 80%",
+      "discountHint": "取值 >= 0，用于费用计算（1 = 无折扣，>1 = 溢价）",
+      "modelMapping": "模型映射",
+      "modelMappingAdd": "添加映射",
+      "modelMappingFrom": "从（请求模型）",
+      "modelMappingTo": "到（实际模型）",
+      "modelMappingHint": "将请求中的模型名称映射为实际发送给上游的模型名称"
     },
     "models": {
       "selectAll": "全选",

@@ -108,6 +108,9 @@ func streamLog(c *gin.Context) {
 	logChan := op.RelayLogSubscribe()
 	defer op.RelayLogUnsubscribe(logChan)
 
+	activeChan := op.RelayLogActiveSubscribe()
+	defer op.RelayLogActiveUnsubscribe(activeChan)
+
 	ctx := c.Request.Context()
 
 	for {
@@ -119,6 +122,16 @@ func streamLog(c *gin.Context) {
 				return
 			}
 			data, err := json.Marshal(log)
+			if err != nil {
+				continue
+			}
+			c.Writer.Write([]byte(fmt.Sprintf("data: %s\n\n", data)))
+			c.Writer.Flush()
+		case activeLog, ok := <-activeChan:
+			if !ok {
+				return
+			}
+			data, err := json.Marshal(activeLog)
 			if err != nil {
 				continue
 			}

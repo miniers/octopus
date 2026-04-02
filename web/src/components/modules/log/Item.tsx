@@ -469,3 +469,107 @@ export function LogCard({ log }: { log: RelayLog }) {
         </TooltipProvider>
     );
 }
+
+// 活跃请求（进行中）卡片组件
+function useElapsedTime(startTime: number): number {
+    const [elapsed, setElapsed] = useState(() => Date.now() / 1000 - startTime);
+
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setElapsed(Date.now() / 1000 - startTime);
+        }, 100);
+        return () => clearInterval(interval);
+    }, [startTime]);
+
+    return elapsed;
+}
+
+interface ActiveLogCardProps {
+    log: RelayLog;
+}
+
+export function ActiveLogCard({ log }: ActiveLogCardProps) {
+    const t = useTranslations('log.card');
+    const elapsedSec = useElapsedTime(log.time);
+    const elapsedMs = Math.floor(elapsedSec * 1000);
+
+    const { Avatar: ModelAvatar, color: brandColor } = useMemo(
+        () => getModelIcon(log.actual_model_name || log.request_model_name),
+        [log.actual_model_name, log.request_model_name]
+    );
+
+    const isPending = log.status === 'pending';
+    const statusColor = isPending ? 'text-amber-500' : 'text-blue-500';
+    const statusBg = isPending ? 'bg-amber-500/10' : 'bg-blue-500/10';
+
+    return (
+        <div className={cn(
+            "rounded-3xl border w-full",
+            "border-blue-500/30 bg-blue-500/5"
+        )}>
+            <div className="p-4 grid grid-cols-[auto_1fr] gap-4 items-center">
+                <div className="relative">
+                    <ModelAvatar size={40} />
+                    {/* 状态脉冲动画 */}
+                    <span className={cn(
+                        "absolute -top-0.5 -right-0.5 flex h-3 w-3",
+                        isPending ? "text-amber-500" : "text-blue-500"
+                    )}>
+                        <span className={cn(
+                            "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75",
+                            statusBg
+                        )} />
+                        <span className={cn(
+                            "relative inline-flex rounded-full h-3 w-3",
+                            isPending ? "bg-amber-500" : "bg-blue-500"
+                        )} />
+                    </span>
+                </div>
+                <div className="min-w-0 flex flex-col gap-2">
+                    <div className="flex items-center gap-2 min-w-0 text-sm">
+                        <span className="font-semibold text-card-foreground truncate" title={log.request_model_name}>
+                            {log.request_model_name}
+                        </span>
+                        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/50" />
+                        <Badge
+                            variant="secondary"
+                            className={cn(
+                                "shrink-0 text-xs px-1.5 py-0",
+                                isPending && "bg-amber-500/15 text-amber-600"
+                            )}
+                        >
+                            {isPending ? t('pending') : log.channel_name}
+                        </Badge>
+                        <span className="text-muted-foreground truncate" title={log.actual_model_name}>
+                            {log.actual_model_name || '-'}
+                        </span>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground">
+                        <div className="flex items-center gap-1.5">
+                            <Clock className="size-3.5 shrink-0" style={{ color: brandColor }} />
+                            <span>{formatTime(log.time)}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <Cpu className={cn("size-3.5 shrink-0", statusColor)} />
+                            <span>{formatDuration(elapsedMs)}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <ArrowDownToLine className="size-3.5 shrink-0 text-green-500" />
+                            <span>{log.input_tokens.toLocaleString()}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <ArrowUpFromLine className="size-3.5 shrink-0 text-purple-500" />
+                            <span>{log.output_tokens.toLocaleString()}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <Loader2 className={cn("size-3.5 shrink-0 animate-spin", statusColor)} />
+                            <span className={cn("font-medium", statusColor)}>
+                                {isPending ? t('pending') : t('running')}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}

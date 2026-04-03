@@ -70,5 +70,10 @@
     "channel_type": 7,
     "base_url": "https://cloudcode-pa.googleapis.com",
     "auth_type": "oauth_web"
+  },
+  {
+    "name": "AWS Bedrock",
+    "channel_type": 9,
+    "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com"
   }
 ]

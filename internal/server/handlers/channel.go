@@ -226,14 +226,16 @@ func testChannelModels(c *gin.Context) {
 		}
 
 		baseURL := channel.GetBaseUrl()
-		delay, err := helper.GetUrlDelay(httpClient, baseURL, c.Request.Context())
-		if err != nil {
-			result.Passed = false
-			result.Error = "Connectivity test failed: " + err.Error()
-			results = append(results, result)
-			continue
+		if channel.Type != transformerOutbound.OutboundTypeBedrock {
+			delay, err := helper.GetUrlDelay(httpClient, baseURL, c.Request.Context())
+			if err != nil {
+				result.Passed = false
+				result.Error = "Connectivity test failed: " + err.Error()
+				results = append(results, result)
+				continue
+			}
+			result.Delay = delay
 		}
-		result.Delay = delay
 
 		// 2. LLM 调用测试
 		content := "1+1=?"
@@ -363,14 +365,16 @@ func testChannelModelsByConfig(c *gin.Context) {
 		}
 
 		baseURL := channel.GetBaseUrl()
-		delay, err := helper.GetUrlDelay(httpClient, baseURL, c.Request.Context())
-		if err != nil {
-			result.Passed = false
-			result.Error = "Connectivity test failed: " + err.Error()
-			results = append(results, result)
-			continue
+		if req.Type != transformerOutbound.OutboundTypeBedrock {
+			delay, err := helper.GetUrlDelay(httpClient, baseURL, c.Request.Context())
+			if err != nil {
+				result.Passed = false
+				result.Error = "Connectivity test failed: " + err.Error()
+				results = append(results, result)
+				continue
+			}
+			result.Delay = delay
 		}
-		result.Delay = delay
 
 		content := "1+1=?"
 		maxTokens := int64(1)

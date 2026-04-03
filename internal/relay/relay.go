@@ -17,6 +17,7 @@ import (
 	"github.com/bestruirui/octopus/internal/transformer/inbound"
 	"github.com/bestruirui/octopus/internal/transformer/model"
 	"github.com/bestruirui/octopus/internal/transformer/outbound"
+	outboundBedrock "github.com/bestruirui/octopus/internal/transformer/outbound/bedrock"
 	"github.com/bestruirui/octopus/internal/utils/log"
 	"github.com/gin-gonic/gin"
 	"github.com/tmaxmax/go-sse"
@@ -256,53 +257,101 @@ func parseRequest(inboundType inbound.InboundType, c *gin.Context) (*model.Inter
 // forward 转发请求到上游服务
 func (ra *relayAttempt) forward() (int, error) {
 	ctx := ra.c.Request.Context()
-
-	// 构建出站请求
-	outboundRequest, err := ra.outAdapter.TransformRequest(
-		ctx,
-		ra.internalRequest,
-		ra.channel.GetBaseUrl(),
-		ra.usedKey.ChannelKey,
-	)
-	if err != nil {
-		log.Warnf("failed to create request: %v", err)
-		return 0, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	// 复制请求头
-	ra.copyHeaders(outboundRequest)
-
-	// 发送请求
-	response, err := ra.sendRequest(outboundRequest)
-	if err != nil {
-		return 0, fmt.Errorf("failed to send request: %w", err)
-	}
-	defer response.Body.Close()
-
-	// 检查响应状态
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, err := io.ReadAll(response.Body)
-		if err != nil {
-			return 0, fmt.Errorf("failed to read response body: %w", err)
+	requestForAttempt := ra.internalRequest
+	var err error
+	if ra.channel.Type == outbound.OutboundTypeBedrock {
+		optimizerConfig := op.GetOptimizerConfig()
+		if optimizerConfig.Enabled && (optimizerConfig.Thinking || optimizerConfig.CacheInjection) {
+			requestForAttempt, err = cloneInternalRequest(ra.internalRequest)
+			if err != nil {
+				return 0, fmt.Errorf("failed to clone request: %w", err)
+			}
+			if requestForAttempt == nil {
+				requestForAttempt = ra.internalRequest
+			}
+			optimizerActions := applyBedrockOptimizers(requestForAttempt, optimizerConfig)
+			if len(optimizerActions) > 0 {
+				ra.metrics.SetOptimizerActions(optimizerActions)
+			}
 		}
-		return 0, fmt.Errorf("upstream error: %d: %s", response.StatusCode, string(body))
 	}
 
-	// 设置活跃请求为运行中状态（连接已建立）
-	isStream := ra.internalRequest.Stream != nil && *ra.internalRequest.Stream
-	ra.metrics.SetRunning(ra.channel.Name, ra.channel.ID, ra.internalRequest.Model)
+	for {
+		outboundRequest, err := ra.outAdapter.TransformRequest(
+			ctx,
+			requestForAttempt,
+			ra.channel.GetBaseUrl(),
+			ra.usedKey.ChannelKey,
+		)
+		if err != nil {
+			log.Warnf("failed to create request: %v", err)
+			return 0, fmt.Errorf("failed to create request: %w", err)
+		}
+		ra.copyHeaders(outboundRequest)
+		if ra.channel.Type == outbound.OutboundTypeBedrock {
+			if signer, ok := ra.outAdapter.(*outboundBedrock.MessagesOutbound); ok {
+				if err := signer.SignBuiltRequest(ctx, outboundRequest, ra.usedKey.ChannelKey); err != nil {
+					return 0, fmt.Errorf("failed to sign bedrock request: %w", err)
+				}
+			}
+		}
+		response, err := ra.sendRequest(outboundRequest)
+		if err != nil {
+			return 0, fmt.Errorf("failed to send request: %w", err)
+		}
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			body, readErr := io.ReadAll(response.Body)
+			response.Body.Close()
+			if readErr != nil {
+				return 0, fmt.Errorf("failed to read response body: %w", readErr)
+			}
+			if nextRequest, retried := ra.tryRectifyAndRetry(requestForAttempt, string(body)); retried {
+				requestForAttempt = nextRequest
+				continue
+			}
+			return 0, fmt.Errorf("upstream error: %d: %s", response.StatusCode, string(body))
+		}
+		defer response.Body.Close()
 
-	// 处理响应
-	if isStream {
-		if err := ra.handleStreamResponse(ctx, response); err != nil {
+		isStream := requestForAttempt.Stream != nil && *requestForAttempt.Stream
+		ra.internalRequest = requestForAttempt
+		ra.metrics.SetRunning(ra.channel.Name, ra.channel.ID, ra.internalRequest.Model)
+		if isStream {
+			if err := ra.handleStreamResponse(ctx, response); err != nil {
+				return 0, err
+			}
+			return response.StatusCode, nil
+		}
+		if err := ra.handleResponse(ctx, response); err != nil {
 			return 0, err
 		}
 		return response.StatusCode, nil
 	}
-	if err := ra.handleResponse(ctx, response); err != nil {
-		return 0, err
+}
+
+func (ra *relayAttempt) tryRectifyAndRetry(req *model.InternalLLMRequest, errorMessage string) (*model.InternalLLMRequest, bool) {
+	if req == nil || ra.channel.Type != outbound.OutboundTypeAnthropic {
+		return nil, false
 	}
-	return response.StatusCode, nil
+	cfg := op.GetRectifierConfig()
+	if !cfg.Enabled {
+		return nil, false
+	}
+	if cfg.ThinkingSignature && !ra.retryState.thinkingSignatureRetried && shouldRectifyThinkingSignature(errorMessage) {
+		nextReq, err := cloneInternalRequest(req)
+		if err == nil && rectifyThinkingSignature(nextReq) {
+			ra.retryState.thinkingSignatureRetried = true
+			return nextReq, true
+		}
+	}
+	if cfg.ThinkingBudget && !ra.retryState.thinkingBudgetRetried && shouldRectifyThinkingBudget(errorMessage) {
+		nextReq, err := cloneInternalRequest(req)
+		if err == nil && rectifyThinkingBudget(nextReq) {
+			ra.retryState.thinkingBudgetRetried = true
+			return nextReq, true
+		}
+	}
+	return nil, false
 }
 
 // copyHeaders 复制请求头，过滤 hop-by-hop 头
@@ -341,6 +390,9 @@ func (ra *relayAttempt) sendRequest(req *http.Request) (*http.Response, error) {
 
 // handleStreamResponse 处理流式响应
 func (ra *relayAttempt) handleStreamResponse(ctx context.Context, response *http.Response) error {
+	if ra.channel.Type == outbound.OutboundTypeBedrock {
+		return ra.handleBedrockStreamResponse(ctx, response)
+	}
 	if ct := response.Header.Get("Content-Type"); ct != "" && !strings.Contains(strings.ToLower(ct), "text/event-stream") {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 16*1024))
 		return fmt.Errorf("upstream returned non-SSE content-type %q for stream request: %s", ct, string(body))
@@ -447,6 +499,81 @@ func (ra *relayAttempt) handleStreamResponse(ctx context.Context, response *http
 			if chunkCount%updateInterval == 0 {
 				ra.metrics.UpdateActiveTokens(0, chunkCount)
 			}
+		}
+	}
+}
+
+func (ra *relayAttempt) handleBedrockStreamResponse(ctx context.Context, response *http.Response) error {
+	ra.c.Header("Content-Type", "text/event-stream")
+	ra.c.Header("Cache-Control", "no-cache")
+	ra.c.Header("Connection", "keep-alive")
+	ra.c.Header("X-Accel-Buffering", "no")
+
+	firstToken := true
+	chunkCount := 0
+	const updateInterval = 10
+	payloadBuf := make([]byte, 0, 64*1024)
+
+	var firstTokenTimer *time.Timer
+	var firstTokenC <-chan time.Time
+	if firstToken && ra.firstTokenTimeOutSec > 0 {
+		firstTokenTimer = time.NewTimer(time.Duration(ra.firstTokenTimeOutSec) * time.Second)
+		firstTokenC = firstTokenTimer.C
+		defer func() {
+			if firstTokenTimer != nil {
+				firstTokenTimer.Stop()
+			}
+		}()
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			log.Infof("client disconnected, stopping stream")
+			return nil
+		case <-firstTokenC:
+			log.Warnf("first token timeout (%ds), switching channel", ra.firstTokenTimeOutSec)
+			_ = response.Body.Close()
+			return fmt.Errorf("first token timeout (%ds)", ra.firstTokenTimeOutSec)
+		default:
+		}
+
+		payload, err := outboundBedrock.DecodeBedrockStreamEvent(response.Body, payloadBuf)
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return fmt.Errorf("failed to read bedrock stream event: %w", err)
+		}
+		payloadBuf = payload[:0]
+		data, err := ra.transformStreamData(ctx, string(payload))
+		if err != nil {
+			return fmt.Errorf("failed to transform stream data: %w", err)
+		}
+		if len(data) == 0 {
+			continue
+		}
+		if firstToken {
+			ra.metrics.SetFirstTokenTime(time.Now())
+			firstToken = false
+			if firstTokenTimer != nil {
+				if !firstTokenTimer.Stop() {
+					select {
+					case <-firstTokenTimer.C:
+					default:
+					}
+				}
+				firstTokenTimer = nil
+				firstTokenC = nil
+			}
+		}
+		if _, err := ra.c.Writer.Write(data); err != nil {
+			return nil
+		}
+		ra.c.Writer.Flush()
+		chunkCount++
+		if chunkCount%updateInterval == 0 {
+			ra.metrics.UpdateActiveTokens(0, chunkCount)
 		}
 	}
 }

@@ -331,6 +331,21 @@
       "label": "系統 API 地址",
       "placeholder": "http://localhost:8080",
       "hint": "用於文件彈框中的 curl 範例地址，預設為 http://localhost:8080"
+    },
+    "rectifier": {
+      "title": "請求整流器",
+      "description": "當 Anthropic 相容請求被上游拒絕時，自動修正相容性問題並重試一次。",
+      "enabled": "啟用整流器",
+      "thinkingSignature": "Thinking 簽名整流",
+      "thinkingBudget": "Thinking Budget 整流"
+    },
+    "optimizer": {
+      "title": "Bedrock 優化器",
+      "description": "在轉發前為 Bedrock 請求套用 thinking 優化與 cache 注入。",
+      "enabled": "啟用優化器",
+      "thinking": "Thinking 優化",
+      "cacheInjection": "Cache 注入",
+      "cacheTtl": "Cache TTL"
     }
   },
   "group": {
@@ -438,6 +453,10 @@
       "firstTokenTime": "首字時間",
       "tokens": "tokens",
       "retryDetails": "重試詳情",
+      "optimizer": "優化器",
+      "optimizerDetails": "優化器詳情",
+      "optimizerThinking": "Thinking 優化",
+      "optimizerCacheInjection": "Cache 注入",
       "attempts": "次嘗試",
       "success": "成功",
       "failed": "失敗",
@@ -540,6 +559,10 @@
       "typeGithubCopilot": "GitHub Copilot",
       "typeAntigravity": "Antigravity",
       "typeZen": "OpenCode Zen",
+      "typeBedrock": "AWS Bedrock",
+      "bedrockHint": "AWS Bedrock 設定說明",
+      "bedrockHintDesc": "請使用 Bedrock runtime 位址，並在 API Key 中填入 AWS 憑證。模型名稱請填 Bedrock 的 modelId。",
+      "bedrockKeyFormat": "API Key 格式：ACCESS_KEY|SECRET_KEY|SESSION_TOKEN（可選）",
       "githubCopilotHint": "GitHub Copilot 需要透過 OAuth 裝置授權碼方式認證",
       "githubCopilotHintDesc": "請先在 GitHub 完成裝置授權流程取得存取令牌，再將令牌填入下方 API Key 欄位。目前不支援自動授權流程。",
       "antigravityHint": "Antigravity 需要透過 OAuth 網頁授權方式認證",

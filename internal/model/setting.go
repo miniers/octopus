@@ -20,6 +20,13 @@ const (
 	SettingKeyCircuitBreakerThreshold   SettingKey = "circuit_breaker_threshold"    // 熔断触发阈值（连续失败次数）
 	SettingKeyCircuitBreakerCooldown    SettingKey = "circuit_breaker_cooldown"     // 熔断基础冷却时间（秒）
 	SettingKeyCircuitBreakerMaxCooldown SettingKey = "circuit_breaker_max_cooldown" // 熔断最大冷却时间（秒），指数退避上限
+	SettingKeyRectifierEnabled          SettingKey = "rectifier_enabled"
+	SettingKeyRectifierThinkingSignature SettingKey = "rectifier_thinking_signature"
+	SettingKeyRectifierThinkingBudget   SettingKey = "rectifier_thinking_budget"
+	SettingKeyOptimizerEnabled          SettingKey = "optimizer_enabled"
+	SettingKeyOptimizerThinking         SettingKey = "optimizer_thinking"
+	SettingKeyOptimizerCacheInjection   SettingKey = "optimizer_cache_injection"
+	SettingKeyOptimizerCacheTTL         SettingKey = "optimizer_cache_ttl"
 )
 
 type Setting struct {
@@ -40,6 +47,13 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyCircuitBreakerThreshold, Value: "5"},        // 默认连续失败5次触发熔断
 		{Key: SettingKeyCircuitBreakerCooldown, Value: "60"},        // 默认基础冷却60秒
 		{Key: SettingKeyCircuitBreakerMaxCooldown, Value: "600"},    // 默认最大冷却600秒（10分钟）
+		{Key: SettingKeyRectifierEnabled, Value: "false"},
+		{Key: SettingKeyRectifierThinkingSignature, Value: "true"},
+		{Key: SettingKeyRectifierThinkingBudget, Value: "true"},
+		{Key: SettingKeyOptimizerEnabled, Value: "false"},
+		{Key: SettingKeyOptimizerThinking, Value: "true"},
+		{Key: SettingKeyOptimizerCacheInjection, Value: "true"},
+		{Key: SettingKeyOptimizerCacheTTL, Value: "1h"},
 	}
 }
 
@@ -52,7 +66,13 @@ func (s *Setting) Validate() error {
 			return fmt.Errorf("model info update interval must be an integer")
 		}
 		return nil
-	case SettingKeyRelayLogKeepEnabled:
+	case SettingKeyRelayLogKeepEnabled,
+		SettingKeyRectifierEnabled,
+		SettingKeyRectifierThinkingSignature,
+		SettingKeyRectifierThinkingBudget,
+		SettingKeyOptimizerEnabled,
+		SettingKeyOptimizerThinking,
+		SettingKeyOptimizerCacheInjection:
 		if s.Value != "true" && s.Value != "false" {
 			return fmt.Errorf("relay log keep enabled must be true or false")
 		}
@@ -75,6 +95,11 @@ func (s *Setting) Validate() error {
 		}
 		if parsedURL.Host == "" {
 			return fmt.Errorf("proxy URL must have a host")
+		}
+		return nil
+	case SettingKeyOptimizerCacheTTL:
+		if s.Value != "5m" && s.Value != "1h" {
+			return fmt.Errorf("optimizer cache ttl must be 5m or 1h")
 		}
 		return nil
 	case SettingKeyAPIBaseURL:

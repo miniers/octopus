@@ -41,6 +41,17 @@ function formatDuration(ms: number): string {
     return `${(ms / 1000).toFixed(2)}s`;
 }
 
+function formatOptimizerAction(action: string, t: ReturnType<typeof useTranslations<'log.card'>>) {
+    switch (action) {
+        case 'thinking':
+            return t('optimizerThinking');
+        case 'cache_injection':
+            return t('optimizerCacheInjection');
+        default:
+            return action;
+    }
+}
+
 interface RetryBadgeWithTooltipProps {
     channelName: string;
     brandColor: string;
@@ -193,6 +204,7 @@ export function LogCard({ log }: { log: RelayLog }) {
 
     const hasError = !!log.error;
     const hasMultipleAttempts = log.attempts && log.attempts.length > 1;
+    const hasOptimizerActions = !!log.optimizer_actions?.length;
     const [isDiagnosticExpanded, setIsDiagnosticExpanded] = useState(false);
 
     return (
@@ -230,6 +242,11 @@ export function LogCard({ log }: { log: RelayLog }) {
                                 <span className="text-muted-foreground truncate" title={log.actual_model_name}>
                                     {log.actual_model_name}
                                 </span>
+                                {hasOptimizerActions && (
+                                    <Badge variant="secondary" className="shrink-0 text-xs px-1.5 py-0 bg-sky-500/10 text-sky-600">
+                                        {t('optimizer')}
+                                    </Badge>
+                                )}
                                 {log.attempts?.some(a => a.sticky) && (
                                     <Pin className="size-3.5 shrink-0 text-amber-500" />
                                 )}
@@ -294,6 +311,11 @@ export function LogCard({ log }: { log: RelayLog }) {
                                 </Badge>
                             )}
                             <span className="text-muted-foreground">{log.actual_model_name}</span>
+                            {hasOptimizerActions && (
+                                <Badge variant="secondary" className="text-xs px-1.5 py-0 bg-sky-500/10 text-sky-600">
+                                    {t('optimizer')}
+                                </Badge>
+                            )}
                             {log.attempts?.some(a => a.sticky) && (
                                 <Pin className="size-3.5 shrink-0 text-amber-500" />
                             )}
@@ -301,7 +323,7 @@ export function LogCard({ log }: { log: RelayLog }) {
 
                         <MorphingDialogDescription className="flex-1 min-h-0">
                             <div className="flex flex-col min-h-0 h-full gap-4">
-                                {(hasError || hasMultipleAttempts) && (
+                                {(hasError || hasMultipleAttempts || hasOptimizerActions) && (
                                     <div className={cn(
                                         "flex-initial min-h-0 flex flex-col rounded-2xl border overflow-hidden max-h-[40%]",
                                         hasError
@@ -324,7 +346,7 @@ export function LogCard({ log }: { log: RelayLog }) {
                                                 "text-sm font-medium",
                                                 hasError ? "text-destructive" : "text-secondary-foreground"
                                             )}>
-                                                {hasError ? t('errorInfo') : t('retryDetails')}
+                                                {hasError ? t('errorInfo') : hasMultipleAttempts ? t('retryDetails') : t('optimizerDetails')}
                                             </span>
                                             <div className="ml-auto flex items-center gap-2">
                                                 {hasMultipleAttempts && (
@@ -403,6 +425,16 @@ export function LogCard({ log }: { log: RelayLog }) {
                                                                             </div>
                                                                         )}
                                                                     </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+
+                                                        {hasOptimizerActions && (
+                                                            <div className="flex flex-wrap gap-2">
+                                                                {log.optimizer_actions!.map((action) => (
+                                                                    <Badge key={action} variant="secondary" className="bg-sky-500/10 text-sky-600 border-0">
+                                                                        {formatOptimizerAction(action, t)}
+                                                                    </Badge>
                                                                 ))}
                                                             </div>
                                                         )}
@@ -499,6 +531,7 @@ export function ActiveLogCard({ log }: ActiveLogCardProps) {
     );
 
     const isPending = log.status === 'pending';
+    const hasOptimizerActions = !!log.optimizer_actions?.length;
     const statusColor = isPending ? 'text-amber-500' : 'text-blue-500';
     const statusBg = isPending ? 'bg-amber-500/10' : 'bg-blue-500/10';
 
@@ -543,6 +576,11 @@ export function ActiveLogCard({ log }: ActiveLogCardProps) {
                         <span className="text-muted-foreground truncate" title={log.actual_model_name}>
                             {log.actual_model_name || '-'}
                         </span>
+                        {hasOptimizerActions && (
+                            <Badge variant="secondary" className="shrink-0 text-xs px-1.5 py-0 bg-sky-500/10 text-sky-600">
+                                {t('optimizer')}
+                            </Badge>
+                        )}
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground">
                         <div className="flex items-center gap-1.5">

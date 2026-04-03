@@ -283,6 +283,11 @@ func (o *MessageOutbound) TransformStream(ctx context.Context, eventData []byte)
 }
 
 // convertToAnthropicRequest converts internal LLM request to Anthropic format
+// BuildAnthropicRequest converts an internal request into Anthropic Messages request payload.
+func BuildAnthropicRequest(req *model.InternalLLMRequest) *anthropicModel.MessageRequest {
+	return convertToAnthropicRequest(req)
+}
+
 func convertToAnthropicRequest(req *model.InternalLLMRequest) *anthropicModel.MessageRequest {
 	result := &anthropicModel.MessageRequest{
 		Model:       req.Model,
@@ -295,6 +300,9 @@ func convertToAnthropicRequest(req *model.InternalLLMRequest) *anthropicModel.Me
 
 	if req.Metadata != nil && req.Metadata["user_id"] != "" {
 		result.Metadata = &anthropicModel.AnthropicMetadata{UserID: req.Metadata["user_id"]}
+	}
+	if len(req.AnthropicBeta) > 0 {
+		result.AnthropicBeta = append([]string(nil), req.AnthropicBeta...)
 	}
 
 	// Convert messages

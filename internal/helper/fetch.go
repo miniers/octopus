@@ -3,6 +3,7 @@ package helper
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -24,6 +25,8 @@ func FetchModels(ctx context.Context, request model.Channel) ([]string, error) {
 		fetchModel, err = fetchGeminiModels(client, ctx, request)
 	case outbound.OutboundTypeAntigravity:
 		fetchModel, err = fetchAntigravityModels(client, ctx, request)
+	case outbound.OutboundTypeBedrock:
+		return nil, fmt.Errorf("model listing is not supported for bedrock channels")
 	default:
 		fetchModel, err = fetchOpenAIModels(client, ctx, request)
 	}

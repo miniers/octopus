@@ -85,6 +85,9 @@ type MessageRequest struct {
 
 	// Stream is an optional flag to enable streaming.
 	Stream *bool `json:"stream,omitempty"`
+
+	// AnthropicBeta enables Bedrock/Anthropic beta features when required.
+	AnthropicBeta []string `json:"anthropic_beta,omitempty"`
 }
 
 type AnthropicMetadata struct {

@@ -331,6 +331,21 @@
       "label": "System API Base URL",
       "placeholder": "http://localhost:8080",
       "hint": "Used in API docs curl example. Default: http://localhost:8080"
+    },
+    "rectifier": {
+      "title": "Request Rectifier",
+      "description": "Automatically repair compatible Anthropic request issues and retry once when upstream rejects the request.",
+      "enabled": "Enable Rectifier",
+      "thinkingSignature": "Thinking Signature Rectifier",
+      "thinkingBudget": "Thinking Budget Rectifier"
+    },
+    "optimizer": {
+      "title": "Bedrock Optimizer",
+      "description": "Apply Bedrock-only pre-send thinking optimization and cache injection before forwarding requests.",
+      "enabled": "Enable Optimizer",
+      "thinking": "Thinking Optimization",
+      "cacheInjection": "Cache Injection",
+      "cacheTtl": "Cache TTL"
     }
   },
   "group": {
@@ -438,6 +453,10 @@
       "firstTokenTime": "First Token Time",
       "tokens": "tokens",
       "retryDetails": "Retry Details",
+      "optimizer": "Optimizer",
+      "optimizerDetails": "Optimizer Details",
+      "optimizerThinking": "Thinking optimization",
+      "optimizerCacheInjection": "Cache injection",
       "attempts": "attempts",
       "success": "Success",
       "failed": "Failed",
@@ -540,6 +559,10 @@
       "typeGithubCopilot": "GitHub Copilot",
       "typeAntigravity": "Antigravity",
       "typeZen": "OpenCode Zen",
+      "typeBedrock": "AWS Bedrock",
+      "bedrockHint": "AWS Bedrock configuration",
+      "bedrockHintDesc": "Use Bedrock runtime base URL and fill API Key with AWS credentials. Model name should be the Bedrock modelId.",
+      "bedrockKeyFormat": "API Key format: ACCESS_KEY|SECRET_KEY|SESSION_TOKEN(optional)",
       "githubCopilotHint": "GitHub Copilot requires OAuth Device Flow authentication",
       "githubCopilotHintDesc": "Please complete the device authorization flow on GitHub to obtain an access token, then paste it into the API Key field below. Automatic authorization is not yet supported.",
       "antigravityHint": "Antigravity requires OAuth Web Flow authentication",

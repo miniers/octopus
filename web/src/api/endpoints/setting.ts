@@ -23,6 +23,13 @@ export const SettingKey = {
     CircuitBreakerCooldown: 'circuit_breaker_cooldown',
     CircuitBreakerMaxCooldown: 'circuit_breaker_max_cooldown',
     ApiBaseUrl: 'api_base_url',
+    RectifierEnabled: 'rectifier_enabled',
+    RectifierThinkingSignature: 'rectifier_thinking_signature',
+    RectifierThinkingBudget: 'rectifier_thinking_budget',
+    OptimizerEnabled: 'optimizer_enabled',
+    OptimizerThinking: 'optimizer_thinking',
+    OptimizerCacheInjection: 'optimizer_cache_injection',
+    OptimizerCacheTtl: 'optimizer_cache_ttl',
 } as const;
 
 /**

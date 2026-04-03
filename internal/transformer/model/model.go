@@ -238,6 +238,10 @@ type InternalLLMRequest struct {
 	// This is a help field and will not be sent to the llm service.
 	TransformOptions TransformOptions `json:"-"`
 
+	// AnthropicBeta stores provider-specific anthropic_beta flags for Bedrock/Anthropic-compatible requests.
+	// Help field, will not be sent to generic llm services.
+	AnthropicBeta []string `json:"-"`
+
 	// Include specifies additional output data to include in the model response.
 	// This is a help field and will not be sent to the llm service.
 	// e.g., "file_search_call.results", "message.input_image.image_url", "reasoning.encrypted_content"

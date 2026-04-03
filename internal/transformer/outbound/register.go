@@ -6,6 +6,7 @@ import (
 	"github.com/bestruirui/octopus/internal/transformer/model"
 	"github.com/bestruirui/octopus/internal/transformer/outbound/antigravity"
 	"github.com/bestruirui/octopus/internal/transformer/outbound/authropic"
+	"github.com/bestruirui/octopus/internal/transformer/outbound/bedrock"
 	"github.com/bestruirui/octopus/internal/transformer/outbound/gemini"
 	"github.com/bestruirui/octopus/internal/transformer/outbound/openai"
 	"github.com/bestruirui/octopus/internal/transformer/outbound/volcengine"
@@ -23,6 +24,7 @@ const (
 	OutboundTypeGithubCopilot // 6: GitHub Copilot (OAuth Device Flow, uses OpenAI Chat format)
 	OutboundTypeAntigravity   // 7: Antigravity (OAuth Web Flow reverse proxy)
 	OutboundTypeZen           // 8: OpenCode Zen (model-aware protocol routing: Claude→Anthropic, GPT→Responses, Gemini→Gemini, others→Chat)
+	OutboundTypeBedrock       // 9: AWS Bedrock Claude Messages / streaming
 )
 
 // EmbeddingChannelTypes 定义支持 embedding 请求的 channel 类型集合
@@ -40,6 +42,7 @@ var ChatChannelTypes = map[OutboundType]bool{
 	OutboundTypeGithubCopilot:  true,
 	OutboundTypeAntigravity:    true,
 	OutboundTypeZen:            true,
+	OutboundTypeBedrock:        true,
 }
 
 // IsEmbeddingChannelType 判断 channel 类型是否支持 embedding 请求
@@ -63,6 +66,7 @@ var outboundFactories = map[OutboundType]func() model.Outbound{
 	OutboundTypeGithubCopilot: func() model.Outbound { return &openai.ChatOutbound{} },
 	// Antigravity uses Google Gemini Code Assist API via OAuth Bearer token
 	OutboundTypeAntigravity: func() model.Outbound { return &antigravity.MessagesOutbound{} },
+	OutboundTypeBedrock:     func() model.Outbound { return bedrock.NewMessagesOutbound() },
 }
 
 func Get(outboundType OutboundType) model.Outbound {

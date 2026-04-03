@@ -11,6 +11,8 @@ import { SettingLLMSync } from './LLMSync';
 import { SettingLog } from './Log';
 import { SettingBackup } from './Backup';
 import { SettingCircuitBreaker } from './CircuitBreaker';
+import { SettingRectifier } from './Rectifier';
+import { SettingOptimizer } from './Optimizer';
 
 export function Setting() {
     return (
@@ -25,6 +27,8 @@ export function Setting() {
                 <SettingLLMPrice key="setting-llmprice" />
                 <SettingLLMSync key="setting-llmsync" />
                 <SettingCircuitBreaker key="setting-circuit-breaker" />
+                <SettingRectifier key="setting-rectifier" />
+                <SettingOptimizer key="setting-optimizer" />
                 <SettingBackup key="setting-backup" />
             </PageWrapper>
         </div>

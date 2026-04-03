@@ -10,6 +10,19 @@ import (
 	"github.com/bestruirui/octopus/internal/utils/cache"
 )
 
+type RectifierConfig struct {
+	Enabled            bool
+	ThinkingSignature  bool
+	ThinkingBudget     bool
+}
+
+type OptimizerConfig struct {
+	Enabled        bool
+	Thinking       bool
+	CacheInjection bool
+	CacheTTL       string
+}
+
 var settingCache = cache.New[model.SettingKey, string](16)
 
 func SettingList(ctx context.Context) ([]model.Setting, error) {
@@ -87,6 +100,33 @@ func SettingSetInt(key model.SettingKey, value int) error {
 	}
 	settingCache.Set(key, strconv.Itoa(value))
 	return nil
+}
+
+func GetRectifierConfig() RectifierConfig {
+	enabled, _ := SettingGetBool(model.SettingKeyRectifierEnabled)
+	thinkingSignature, _ := SettingGetBool(model.SettingKeyRectifierThinkingSignature)
+	thinkingBudget, _ := SettingGetBool(model.SettingKeyRectifierThinkingBudget)
+	return RectifierConfig{
+		Enabled:           enabled,
+		ThinkingSignature: thinkingSignature,
+		ThinkingBudget:    thinkingBudget,
+	}
+}
+
+func GetOptimizerConfig() OptimizerConfig {
+	enabled, _ := SettingGetBool(model.SettingKeyOptimizerEnabled)
+	thinking, _ := SettingGetBool(model.SettingKeyOptimizerThinking)
+	cacheInjection, _ := SettingGetBool(model.SettingKeyOptimizerCacheInjection)
+	cacheTTL, err := SettingGetString(model.SettingKeyOptimizerCacheTTL)
+	if err != nil || cacheTTL == "" {
+		cacheTTL = "1h"
+	}
+	return OptimizerConfig{
+		Enabled:        enabled,
+		Thinking:       thinking,
+		CacheInjection: cacheInjection,
+		CacheTTL:       cacheTTL,
+	}
 }
 
 func settingRefreshCache(ctx context.Context) error {

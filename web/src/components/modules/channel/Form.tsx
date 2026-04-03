@@ -535,6 +535,7 @@ export function ChannelForm({
                             <SelectItem className='rounded-xl' value={String(ChannelType.GithubCopilot)}>{t('typeGithubCopilot')}</SelectItem>
                             <SelectItem className='rounded-xl' value={String(ChannelType.Antigravity)}>{t('typeAntigravity')}</SelectItem>
                             <SelectItem className='rounded-xl' value={String(ChannelType.Zen)}>{t('typeZen')}</SelectItem>
+                            <SelectItem className='rounded-xl' value={String(ChannelType.Bedrock)}>{t('typeBedrock')}</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>
@@ -702,6 +703,17 @@ export function ChannelForm({
                             </Button>
                         </div>
                     )}
+                </div>
+            )}
+
+            {formData.type === ChannelType.Bedrock && (
+                <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+                    <div className="flex items-center gap-2 text-sm font-medium text-amber-700 dark:text-amber-300">
+                        <Info className="h-4 w-4 shrink-0" />
+                        <span>{t('bedrockHint')}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{t('bedrockHintDesc')}</p>
+                    <p className="text-xs text-muted-foreground font-mono break-all">{t('bedrockKeyFormat')}</p>
                 </div>
             )}
 

@@ -48,6 +48,7 @@ export interface RelayLog {
     response_content: string;    // 响应内容
     error: string;               // 错误信息
     status: RelayStatus;         // 请求状态
+    optimizer_actions?: string[];
     attempts?: ChannelAttempt[]; // 所有尝试记录
     total_attempts?: number;     // 总尝试次数
 }

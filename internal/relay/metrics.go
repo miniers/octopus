@@ -33,6 +33,9 @@ type RelayMetrics struct {
 	ActualModel string
 	Stats       model.StatsMetrics
 
+	// Bedrock optimizer 命中的动作
+	OptimizerActions []string
+
 	// 是否已创建活跃记录
 	activeCreated bool
 }
@@ -58,12 +61,23 @@ func (m *RelayMetrics) CreateActiveLog() {
 		Time:             m.StartTime.Unix(),
 		RequestModelName: m.RequestModel,
 		Status:           model.RelayStatusPending,
+		OptimizerActions: append([]string(nil), m.OptimizerActions...),
 		// 注意：活跃请求不存储请求内容，避免与最终日志重复
 		// 请求内容只在最终保存时记录
 	}
 
 	op.RelayLogActiveCreate(relayLog)
 	m.activeCreated = true
+}
+
+func (m *RelayMetrics) SetOptimizerActions(actions []string) {
+	if len(actions) == 0 {
+		return
+	}
+	m.OptimizerActions = append([]string(nil), actions...)
+	op.RelayLogActiveUpdate(m.ID, func(log *model.RelayLog) {
+		log.OptimizerActions = append([]string(nil), actions...)
+	})
 }
 
 // SetRunning 设置请求为运行中状态（找到渠道并开始转发时调用）
@@ -143,6 +157,7 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 		Attempts:         attempts,
 		TotalAttempts:    len(attempts),
 		Status:           finalStatus,
+		OptimizerActions: append([]string(nil), m.OptimizerActions...),
 	}
 
 	// 首字时间

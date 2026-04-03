@@ -16,6 +16,7 @@ export enum ChannelType {
     GithubCopilot = 6,
     Antigravity = 7,
     Zen = 8,
+    Bedrock = 9,
 }
 
 /**

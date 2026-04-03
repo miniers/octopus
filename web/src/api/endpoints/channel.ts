@@ -38,6 +38,11 @@ export type CustomHeader = {
     header_value: string;
 };
 
+export type ModelMapping = {
+    from: string;
+    to: string;
+};
+
 export type ChannelKey = {
     id: number;
     channel_id: number;
@@ -68,14 +73,17 @@ export type Channel = {
     param_override?: string | null;
     channel_proxy?: string | null;
     match_regex?: string | null;
+    discount: number;
+    model_mapping: ModelMapping[];
     stats: StatsChannel;
 };
 
 // Internal type: backend may return null for slice fields; normalize to [] in select()
-type ChannelServer = Omit<Channel, 'base_urls' | 'custom_header' | 'keys'> & {
+type ChannelServer = Omit<Channel, 'base_urls' | 'custom_header' | 'keys' | 'model_mapping'> & {
     base_urls: BaseUrl[] | null;
     custom_header: CustomHeader[] | null;
     keys: ChannelKey[] | null;
+    model_mapping: ModelMapping[] | null;
 };
 
 /**
@@ -96,6 +104,8 @@ export type CreateChannelRequest = {
     channel_proxy?: string | null;
     param_override?: string | null;
     match_regex?: string | null;
+    discount?: number;
+    model_mapping?: ModelMapping[];
 };
 
 /**
@@ -116,6 +126,8 @@ export type UpdateChannelRequest = {
     channel_proxy?: string | null;
     param_override?: string | null;
     match_regex?: string | null;
+    discount?: number;
+    model_mapping?: ModelMapping[];
     // keys diff
     keys_to_add?: Array<Pick<ChannelKey, 'enabled' | 'channel_key' | 'remark'>>;
     keys_to_update?: Array<{ id: number; enabled?: boolean; channel_key?: string; remark?: string }>;
@@ -155,6 +167,8 @@ export function useChannelList() {
                 base_urls: item.base_urls ?? [],
                 custom_header: item.custom_header ?? [],
                 keys: item.keys ?? [],
+                model_mapping: item.model_mapping ?? [],
+                discount: item.discount ?? 1.0,
             }) satisfies Channel,
             formatted: {
                 input_token: formatCount(item.stats.input_token),

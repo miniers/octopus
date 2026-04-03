@@ -1,0 +1,15 @@
+.git
+.github
+.vscode
+.claude
+build
+data
+docs
+static/out
+web/node_modules
+web/.next
+web/out
+*.md
+!README.md
+LICENSE
+docker-compose.yml

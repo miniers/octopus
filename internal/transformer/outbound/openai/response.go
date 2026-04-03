@@ -665,12 +665,7 @@ func convertToolsToResponses(tools []model.Tool) []ResponsesTool {
 				Name:        tool.Function.Name,
 				Description: tool.Function.Description,
 				Strict:      tool.Function.Strict,
-			}
-			if len(tool.Function.Parameters) > 0 {
-				var params map[string]any
-				if err := json.Unmarshal(tool.Function.Parameters, &params); err == nil {
-					rt.Parameters = params
-				}
+				Parameters:  buildResponseToolParameters(tool.Function.Parameters),
 			}
 			result = append(result, rt)
 		case "image_generation":
@@ -688,6 +683,93 @@ func convertToolsToResponses(tools []model.Tool) []ResponsesTool {
 		}
 	}
 	return result
+}
+
+var jsonSchemaArrayKeywordSet = map[string]struct{}{
+	"allOf":             {},
+	"anyOf":             {},
+	"dependentRequired": {},
+	"enum":              {},
+	"oneOf":             {},
+	"prefixItems":       {},
+	"required":          {},
+	"type":              {},
+}
+
+func buildResponseToolParameters(raw json.RawMessage) map[string]any {
+	defaultSchema := map[string]any{
+		"type":       "object",
+		"properties": map[string]any{},
+		"required":   []any{},
+	}
+	if len(raw) == 0 {
+		return defaultSchema
+	}
+
+	var params map[string]any
+	if err := json.Unmarshal(raw, &params); err != nil || params == nil {
+		return defaultSchema
+	}
+
+	normalized := normalizeJSONSchemaForResponses(params)
+	if schemaType, _ := normalized["type"].(string); schemaType == "" {
+		normalized["type"] = "object"
+	}
+	if _, ok := normalized["properties"]; !ok {
+		normalized["properties"] = map[string]any{}
+	}
+	if _, ok := normalized["required"]; !ok {
+		normalized["required"] = []any{}
+	}
+	return normalized
+}
+
+func normalizeToolsForOpenAI(tools []model.Tool) []model.Tool {
+	if len(tools) == 0 {
+		return nil
+	}
+
+	normalized := make([]model.Tool, 0, len(tools))
+	for _, tool := range tools {
+		if tool.Type == "function" {
+			params, err := json.Marshal(buildResponseToolParameters(tool.Function.Parameters))
+			if err == nil {
+				tool.Function.Parameters = params
+			}
+		}
+		normalized = append(normalized, tool)
+	}
+	return normalized
+}
+
+func normalizeJSONSchemaForResponses(schema map[string]any) map[string]any {
+	return normalizeJSONSchemaValue(schema).(map[string]any)
+}
+
+func normalizeJSONSchemaValue(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		normalized := make(map[string]any, len(v))
+		for key, child := range v {
+			if child == nil {
+				if _, ok := jsonSchemaArrayKeywordSet[key]; ok {
+					continue
+				}
+				normalized[key] = nil
+				continue
+			}
+			normalized[key] = normalizeJSONSchemaValue(child)
+		}
+		return normalized
+	case []any:
+		normalized := make([]any, len(v))
+		for i, item := range v {
+			normalized[i] = normalizeJSONSchemaValue(item)
+		}
+		return normalized
+	default:
+		return value
+	}
 }
 
 func convertToolChoiceToResponses(tc *model.ToolChoice) *ResponsesToolChoice {

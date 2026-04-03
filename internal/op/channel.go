@@ -177,6 +177,14 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 		selectFields = append(selectFields, "match_regex")
 		updates.MatchRegex = req.MatchRegex
 	}
+	if req.Discount != nil {
+		selectFields = append(selectFields, "discount")
+		updates.Discount = *req.Discount
+	}
+	if req.ModelMapping != nil {
+		selectFields = append(selectFields, "model_mapping")
+		updates.ModelMapping = *req.ModelMapping
+	}
 
 	// 只有当有字段需要更新时才执行 UPDATE
 	if len(selectFields) > 0 {

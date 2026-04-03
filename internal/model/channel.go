@@ -32,6 +32,8 @@ type Channel struct {
 	ChannelProxy  *string               `json:"channel_proxy"`
 	Stats         *StatsChannel         `json:"stats,omitempty" gorm:"foreignKey:ChannelID"`
 	MatchRegex    *string               `json:"match_regex"`
+	Discount      float64               `json:"discount" gorm:"default:1.0"`
+	ModelMapping  []ModelMapping        `json:"model_mapping" gorm:"serializer:json"`
 }
 
 type BaseUrl struct {
@@ -42,6 +44,11 @@ type BaseUrl struct {
 type CustomHeader struct {
 	HeaderKey   string `json:"header_key"`
 	HeaderValue string `json:"header_value"`
+}
+
+type ModelMapping struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type ChannelKey struct {
@@ -71,6 +78,8 @@ type ChannelUpdateRequest struct {
 	ChannelProxy  *string                `json:"channel_proxy,omitempty"`
 	ParamOverride *string                `json:"param_override,omitempty"`
 	MatchRegex    *string                `json:"match_regex,omitempty"`
+	Discount      *float64               `json:"discount,omitempty"`
+	ModelMapping  *[]ModelMapping        `json:"model_mapping,omitempty"`
 
 	KeysToAdd    []ChannelKeyAddRequest    `json:"keys_to_add,omitempty"`
 	KeysToUpdate []ChannelKeyUpdateRequest `json:"keys_to_update,omitempty"`

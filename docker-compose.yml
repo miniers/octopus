@@ -1,9 +1,9 @@
 services:
   octopus:
-    image: erguotou520/octopus
+    image: miniers/octopus
     ports:
-       - '8080:8080'
-    volumes:      
-       - '/path/to/data:/app/data'
+      - "8080:8080"
+    volumes:
+      - "/path/to/data:/app/data"
     container_name: octopus
     restart: unless-stopped

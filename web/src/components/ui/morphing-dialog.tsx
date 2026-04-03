@@ -44,24 +44,42 @@ function useMorphingDialog() {
 export type MorphingDialogProviderProps = {
   children: React.ReactNode;
   transition?: Transition;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 function MorphingDialogProvider({
   children,
   transition,
+  open,
+  onOpenChange,
 }: MorphingDialogProviderProps) {
   const [isOpen, setIsOpen] = useState(false);
   const uniqueId = useId();
   const triggerRef = useRef<HTMLDivElement>(null!);
 
+  // 支持受控模式
+  const controlledIsOpen = open !== undefined ? open : isOpen;
+  const controlledSetIsOpen = useCallback(
+    (value: boolean | ((prev: boolean) => boolean)) => {
+      const newValue = typeof value === 'function' ? value(controlledIsOpen) : value;
+      if (onOpenChange) {
+        onOpenChange(newValue);
+      } else {
+        setIsOpen(newValue);
+      }
+    },
+    [controlledIsOpen, onOpenChange]
+  );
+
   const contextValue = useMemo(
     () => ({
-      isOpen,
-      setIsOpen,
+      isOpen: controlledIsOpen,
+      setIsOpen: controlledSetIsOpen,
       uniqueId,
       triggerRef,
     }),
-    [isOpen, uniqueId]
+    [controlledIsOpen, controlledSetIsOpen, uniqueId]
   );
 
   return (
@@ -74,11 +92,13 @@ function MorphingDialogProvider({
 export type MorphingDialogProps = {
   children: React.ReactNode;
   transition?: Transition;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
-function MorphingDialog({ children, transition }: MorphingDialogProps) {
+function MorphingDialog({ children, transition, open, onOpenChange }: MorphingDialogProps) {
   return (
-    <MorphingDialogProvider>
+    <MorphingDialogProvider open={open} onOpenChange={onOpenChange}>
       <MotionConfig transition={transition}>{children}</MotionConfig>
     </MorphingDialogProvider>
   );
@@ -169,6 +189,12 @@ function MorphingDialogContent({
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Don't close if a nested MorphingDialogContent exists (nested dialog handles it)
+        const allDialogs = document.querySelectorAll('[data-morphing-dialog-content]');
+        if (allDialogs.length > 1) {
+          const isTopmost = containerRef.current === allDialogs[allDialogs.length - 1];
+          if (!isTopmost) return;
+        }
         setIsOpen(false);
       }
       if (event.key === 'Tab') {
@@ -243,6 +269,10 @@ function MorphingDialogContent({
       if (openDialogContent) {
         return true;
       }
+      // Ignore clicks inside any other MorphingDialogContent (nested dialogs portaled to body)
+      if (target?.closest('[data-morphing-dialog-content]')) {
+        return true;
+      }
       return false;
     }
   );
@@ -257,6 +287,7 @@ function MorphingDialogContent({
       aria-modal='true'
       aria-labelledby={`motion-ui-morphing-dialog-title-${uniqueId}`}
       aria-describedby={`motion-ui-morphing-dialog-description-${uniqueId}`}
+      data-morphing-dialog-content={uniqueId}
     >
       {children}
     </motion.div>

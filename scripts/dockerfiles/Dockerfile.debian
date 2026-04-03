@@ -1,3 +1,49 @@
+# Build stage
+FROM golang:1.24-bookworm AS builder
+
+ARG TARGETPLATFORM
+ARG GIT_VERSION=dev
+ARG BUILD_TIME
+ARG COMMIT_ID
+
+ENV TZ=Asia/Shanghai
+ENV CI=true
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y git nodejs npm python3 make gcc g++ && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install pnpm
+RUN npm install -g pnpm
+
+WORKDIR /build
+
+# Copy go mod files first for better caching
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code
+COPY . .
+
+# Build frontend
+RUN cd web && pnpm install && NEXT_PUBLIC_APP_VERSION="${GIT_VERSION}" pnpm run build && cd ..
+
+# Move frontend output to static directory
+RUN rm -rf static/out && mv web/out static/
+
+# Update price
+RUN python3 scripts/updatePrice.py
+
+# Build Go binary
+RUN CGO_ENABLED=0 GOOS=linux go build -o /build/octopus \
+    -ldflags="-X 'github.com/bestruirui/octopus/internal/conf.Version=${GIT_VERSION}' \
+    -X 'github.com/bestruirui/octopus/internal/conf.BuildTime=${BUILD_TIME}' \
+    -X 'github.com/bestruirui/octopus/internal/conf.Author=bestrui' \
+    -X 'github.com/bestruirui/octopus/internal/conf.Commit=${COMMIT_ID}' \
+    -s -w" \
+    -tags=jsoniter .
+
+# Runtime stage
 FROM debian:bookworm
 
 ARG TARGETPLATFORM
@@ -9,7 +55,7 @@ RUN apt-get update && apt-get install -y ca-certificates tzdata gosu && \
     rm -rf /var/cache/apt/*  && \
     mkdir -p /app
 
-COPY build/docker/${TARGETPLATFORM}/octopus /app/octopus
+COPY --from=builder /build/octopus /app/octopus
 COPY scripts/dockerfiles/entrypoint.sh /entrypoint.sh
 
 RUN chmod +x /entrypoint.sh

@@ -1,15 +1,84 @@
-FROM alpine
+# syntax=docker/dockerfile:1
+
+# Build stage - 使用独立的依赖缓存层
+FROM golang:1.24-alpine AS builder-base
+
+# 先安装系统依赖（这些很少变化，会被缓存）
+RUN apk add --no-cache git nodejs npm python3 make gcc g++ musl-dev && \
+    npm install -g pnpm
+
+ENV TZ=Asia/Shanghai
+ENV CI=true
+ENV GOMODCACHE=/go/pkg/mod
+
+# Build stage - 应用构建
+FROM builder-base AS builder
 
 ARG TARGETPLATFORM
+ARG GIT_VERSION=dev
+ARG BUILD_TIME
+ARG COMMIT_ID
+
+WORKDIR /build
+
+# 先复制依赖文件（利用缓存）
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+
+# 复制前端依赖文件
+COPY web/package.json web/pnpm-lock.yaml ./web/
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    cd web && pnpm install --frozen-lockfile
+
+# 复制源代码（这会变化，放在后面）
+COPY . .
+
+# 构建前端
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    cd web && NEXT_PUBLIC_APP_VERSION="${GIT_VERSION}" pnpm run build
+
+# 移动前端输出
+RUN rm -rf static/out && mv web/out static/
+
+# 更新价格
+RUN python3 scripts/updatePrice.py
+
+# 构建 Go 应用
+RUN case "${TARGETPLATFORM}" in \
+      "linux/amd64") export GOARCH=amd64 ;; \
+      "linux/arm64") export GOARCH=arm64 ;; \
+      "linux/arm/v7") export GOARCH=arm ;; \
+      "linux/386") export GOARCH=386 ;; \
+      *) export GOARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') ;; \
+    esac && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${GOARCH} go build -o /build/octopus \
+    -ldflags="-X 'github.com/bestruirui/octopus/internal/conf.Version=${GIT_VERSION}' \
+    -X 'github.com/bestruirui/octopus/internal/conf.BuildTime=${BUILD_TIME}' \
+    -X 'github.com/bestruirui/octopus/internal/conf.Author=bestrui' \
+    -X 'github.com/bestruirui/octopus/internal/conf.Commit=${COMMIT_ID}' \
+    -s -w" \
+    -tags=jsoniter .
+
+# Runtime stage - 使用独立的依赖缓存层
+FROM alpine AS runtime-base
+
+# 安装运行时依赖（很少变化）
+RUN apk add --no-cache ca-certificates su-exec tzdata && \
+    cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
+    echo "Asia/Shanghai" > /etc/timezone && \
+    rm -rf /var/cache/apk/*
+
+# Runtime stage - 最终镜像
+FROM runtime-base
+
 ENV TZ=Asia/Shanghai
 
-RUN apk add --no-cache alpine-conf ca-certificates su-exec && \
-    /usr/sbin/setup-timezone -z Asia/Shanghai && \
-    apk del alpine-conf && \
-    rm -rf /var/cache/apk/* && \
-    mkdir -p /app
+# 创建应用目录
+RUN mkdir -p /app
 
-COPY build/docker/${TARGETPLATFORM}/octopus /app/octopus
+# 复制二进制文件和启动脚本
+COPY --from=builder /build/octopus /app/octopus
 COPY scripts/dockerfiles/entrypoint.sh /entrypoint.sh
 
 RUN chmod +x /entrypoint.sh

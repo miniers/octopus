@@ -24,6 +24,7 @@ type Channel struct {
 	Keys          []ChannelKey          `json:"keys" gorm:"foreignKey:ChannelID"`
 	Model         string                `json:"model"`
 	CustomModel   string                `json:"custom_model"`
+	ModelOrder    string                `json:"model_order"`
 	Proxy         bool                  `json:"proxy" gorm:"default:false"`
 	AutoSync      bool                  `json:"auto_sync" gorm:"default:false"`
 	AutoGroup     AutoGroupType         `json:"auto_group" gorm:"default:0"`
@@ -71,6 +72,7 @@ type ChannelUpdateRequest struct {
 	BaseUrls      *[]BaseUrl             `json:"base_urls,omitempty"`
 	Model         *string                `json:"model,omitempty"`
 	CustomModel   *string                `json:"custom_model,omitempty"`
+	ModelOrder    *string                `json:"model_order,omitempty"`
 	Proxy         *bool                  `json:"proxy,omitempty"`
 	AutoSync      *bool                  `json:"auto_sync,omitempty"`
 	AutoGroup     *AutoGroupType         `json:"auto_group,omitempty"`

@@ -149,6 +149,10 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 		selectFields = append(selectFields, "custom_model")
 		updates.CustomModel = *req.CustomModel
 	}
+	if req.ModelOrder != nil {
+		selectFields = append(selectFields, "model_order")
+		updates.ModelOrder = *req.ModelOrder
+	}
 	if req.Proxy != nil {
 		selectFields = append(selectFields, "proxy")
 		updates.Proxy = *req.Proxy

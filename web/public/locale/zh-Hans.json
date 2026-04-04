@@ -623,14 +623,18 @@
     "models": {
       "selectAll": "全选",
       "deselectAll": "取消全选",
-      "test": "测试",
+      "test": "测试第一个模型",
       "testSelected": "测试所选",
       "testing": "测试中...",
       "testPassed": "通过",
       "testFailed": "失败",
       "noModels": "暂无模型",
       "selectedCount": "已选 {count} 个",
-      "testSummary": "测试完成：共 {total} 个模型，通过 {passed} 个"
+      "testSummary": "测试完成：共 {total} 个模型，通过 {passed} 个",
+      "dragHint": "拖拽左侧手柄可调整模型显示顺序",
+      "savingOrder": "模型顺序保存中...",
+      "saveOrderFailed": "模型顺序保存失败",
+      "testRequestFailed": "测试请求失败"
     }
   },
   "doc": {

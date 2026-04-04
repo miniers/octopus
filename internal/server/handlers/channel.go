@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -182,16 +183,107 @@ func getLastSyncTime(c *gin.Context) {
 	resp.Success(c, time)
 }
 
+const modelTestFailureDetailLimit = 64 * 1024
+
+type channelModelTestResult struct {
+	Model  string `json:"model"`
+	Passed bool   `json:"passed"`
+	Error  string `json:"error,omitempty"`
+	Delay  int    `json:"delay,omitempty"`
+}
+
+func buildModelTestFailureError(httpResp *http.Response) string {
+	summary := "LLM returned status: " + httpResp.Status
+	body, err := io.ReadAll(io.LimitReader(httpResp.Body, modelTestFailureDetailLimit+1))
+	if err != nil {
+		return summary + "\nfailed to read response body: " + err.Error()
+	}
+
+	detail := strings.TrimSpace(string(body))
+	if detail == "" {
+		return summary
+	}
+	if len(body) > modelTestFailureDetailLimit {
+		detail = strings.TrimSpace(string(body[:modelTestFailureDetailLimit])) + "\n...(truncated)"
+	}
+	return summary + "\n" + detail
+}
+
+func runChannelModelTest(ctx context.Context, channel *model.Channel, channelType transformerOutbound.OutboundType, modelName string) channelModelTestResult {
+	result := channelModelTestResult{Model: modelName}
+
+	httpClient, err := helper.ChannelHttpClient(channel)
+	if err != nil {
+		result.Error = "Failed to create HTTP client: " + err.Error()
+		return result
+	}
+
+	baseURL := channel.GetBaseUrl()
+	if channelType != transformerOutbound.OutboundTypeBedrock {
+		delay, err := helper.GetUrlDelay(httpClient, baseURL, ctx)
+		if err != nil {
+			result.Error = "Connectivity test failed: " + err.Error()
+			return result
+		}
+		result.Delay = delay
+	}
+
+	content := "1+1=?"
+	maxTokens := int64(1)
+	temperature := 0.0
+	testReq := transformerModel.InternalLLMRequest{
+		Model:       modelName,
+		Messages:    []transformerModel.Message{{Role: "user", Content: transformerModel.MessageContent{Content: &content}}},
+		MaxTokens:   &maxTokens,
+		Temperature: &temperature,
+	}
+
+	channelKey := channel.GetChannelKey()
+	if channelKey.ChannelKey == "" {
+		result.Error = "No available API key"
+		return result
+	}
+
+	outboundAdapter := transformerOutbound.GetForModel(channelType, modelName)
+	if outboundAdapter == nil {
+		result.Error = "Unsupported channel type"
+		return result
+	}
+
+	outboundReq, err := outboundAdapter.TransformRequest(ctx, &testReq, baseURL, channelKey.ChannelKey)
+	if err != nil {
+		result.Error = "Failed to build request: " + err.Error()
+		return result
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	httpResp, err := httpClient.Do(outboundReq.WithContext(reqCtx))
+	if err != nil {
+		result.Error = "LLM request failed: " + err.Error()
+		return result
+	}
+	defer httpResp.Body.Close()
+
+	if httpResp.StatusCode >= 200 && httpResp.StatusCode < 300 {
+		result.Passed = true
+		return result
+	}
+	if httpResp.StatusCode == http.StatusTooManyRequests {
+		result.Passed = true
+		result.Error = "Rate limited (429), but channel is reachable"
+		return result
+	}
+
+	result.Error = buildModelTestFailureError(httpResp)
+	return result
+}
+
 func testChannelModels(c *gin.Context) {
 	type TestModelRequest struct {
 		ChannelID int      `json:"channel_id"`
 		Models    []string `json:"models"`
-	}
-	type TestModelResult struct {
-		Model  string `json:"model"`
-		Passed bool   `json:"passed"`
-		Error  string `json:"error,omitempty"`
-		Delay  int    `json:"delay,omitempty"`
 	}
 
 	var req TestModelRequest
@@ -211,95 +303,10 @@ func testChannelModels(c *gin.Context) {
 		return
 	}
 
-	results := make([]TestModelResult, 0, len(req.Models))
+	results := make([]channelModelTestResult, 0, len(req.Models))
 
 	for _, modelName := range req.Models {
-		result := TestModelResult{Model: modelName}
-
-		// 1. Base URL 连通性测试
-		httpClient, err := helper.ChannelHttpClient(channel)
-		if err != nil {
-			result.Passed = false
-			result.Error = "Failed to create HTTP client: " + err.Error()
-			results = append(results, result)
-			continue
-		}
-
-		baseURL := channel.GetBaseUrl()
-		if channel.Type != transformerOutbound.OutboundTypeBedrock {
-			delay, err := helper.GetUrlDelay(httpClient, baseURL, c.Request.Context())
-			if err != nil {
-				result.Passed = false
-				result.Error = "Connectivity test failed: " + err.Error()
-				results = append(results, result)
-				continue
-			}
-			result.Delay = delay
-		}
-
-		// 2. LLM 调用测试
-		content := "1+1=?"
-		maxTokens := int64(1)
-		temperature := 0.0
-		testReq := transformerModel.InternalLLMRequest{
-			Model:       modelName,
-			Messages:    []transformerModel.Message{{Role: "user", Content: transformerModel.MessageContent{Content: &content}}},
-			MaxTokens:   &maxTokens,
-			Temperature: &temperature,
-		}
-
-		// 获取一个可用的 key
-		channelKey := channel.GetChannelKey()
-		if channelKey.ChannelKey == "" {
-			result.Passed = false
-			result.Error = "No available API key"
-			results = append(results, result)
-			continue
-		}
-
-		// 获取 outbound adapter
-		outboundAdapter := transformerOutbound.GetForModel(transformerOutbound.OutboundType(channel.Type), modelName)
-		if outboundAdapter == nil {
-			result.Passed = false
-			result.Error = "Unsupported channel type"
-			results = append(results, result)
-			continue
-		}
-
-		// 构建请求
-		outboundReq, err := outboundAdapter.TransformRequest(c.Request.Context(), &testReq, baseURL, channelKey.ChannelKey)
-		if err != nil {
-			result.Passed = false
-			result.Error = "Failed to build request: " + err.Error()
-			results = append(results, result)
-			continue
-		}
-
-		// 发送请求（设置超时）
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
-		defer cancel()
-
-		resp, err := httpClient.Do(outboundReq.WithContext(ctx))
-		if err != nil {
-			result.Passed = false
-			result.Error = "LLM request failed: " + err.Error()
-			results = append(results, result)
-			continue
-		}
-		defer resp.Body.Close()
-
-		// 2xx 或 429（rate limited）均视为通过：请求格式正确，渠道可用
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			result.Passed = true
-		} else if resp.StatusCode == http.StatusTooManyRequests {
-			result.Passed = true
-			result.Error = "Rate limited (429), but channel is reachable"
-		} else {
-			result.Passed = false
-			result.Error = "LLM returned status: " + resp.Status
-		}
-
-		results = append(results, result)
+		results = append(results, runChannelModelTest(c.Request.Context(), channel, channel.Type, modelName))
 	}
 
 	c.JSON(http.StatusOK, results)
@@ -318,13 +325,6 @@ func testChannelModelsByConfig(c *gin.Context) {
 		CustomHeader []model.CustomHeader `json:"custom_header"`
 		Models       []string             `json:"models"`
 	}
-	type TestModelResult struct {
-		Model  string `json:"model"`
-		Passed bool   `json:"passed"`
-		Error  string `json:"error,omitempty"`
-		Delay  int    `json:"delay,omitempty"`
-	}
-
 	var req TestModelByConfigRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
@@ -351,89 +351,10 @@ func testChannelModelsByConfig(c *gin.Context) {
 		})
 	}
 
-	results := make([]TestModelResult, 0, len(req.Models))
+	results := make([]channelModelTestResult, 0, len(req.Models))
 
 	for _, modelName := range req.Models {
-		result := TestModelResult{Model: modelName}
-
-		httpClient, err := helper.ChannelHttpClient(channel)
-		if err != nil {
-			result.Passed = false
-			result.Error = "Failed to create HTTP client: " + err.Error()
-			results = append(results, result)
-			continue
-		}
-
-		baseURL := channel.GetBaseUrl()
-		if req.Type != transformerOutbound.OutboundTypeBedrock {
-			delay, err := helper.GetUrlDelay(httpClient, baseURL, c.Request.Context())
-			if err != nil {
-				result.Passed = false
-				result.Error = "Connectivity test failed: " + err.Error()
-				results = append(results, result)
-				continue
-			}
-			result.Delay = delay
-		}
-
-		content := "1+1=?"
-		maxTokens := int64(1)
-		temperature := 0.0
-		testReq := transformerModel.InternalLLMRequest{
-			Model:       modelName,
-			Messages:    []transformerModel.Message{{Role: "user", Content: transformerModel.MessageContent{Content: &content}}},
-			MaxTokens:   &maxTokens,
-			Temperature: &temperature,
-		}
-
-		channelKey := channel.GetChannelKey()
-		if channelKey.ChannelKey == "" {
-			result.Passed = false
-			result.Error = "No available API key"
-			results = append(results, result)
-			continue
-		}
-
-		outboundAdapter := transformerOutbound.GetForModel(transformerOutbound.OutboundType(req.Type), modelName)
-		if outboundAdapter == nil {
-			result.Passed = false
-			result.Error = "Unsupported channel type"
-			results = append(results, result)
-			continue
-		}
-
-		outboundReq, err := outboundAdapter.TransformRequest(c.Request.Context(), &testReq, baseURL, channelKey.ChannelKey)
-		if err != nil {
-			result.Passed = false
-			result.Error = "Failed to build request: " + err.Error()
-			results = append(results, result)
-			continue
-		}
-
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
-		defer cancel()
-
-		httpResp, err := httpClient.Do(outboundReq.WithContext(ctx))
-		if err != nil {
-			result.Passed = false
-			result.Error = "LLM request failed: " + err.Error()
-			results = append(results, result)
-			continue
-		}
-		defer httpResp.Body.Close()
-
-		// 2xx 或 429（rate limited）均视为通过：请求格式正确，渠道可用
-		if httpResp.StatusCode >= 200 && httpResp.StatusCode < 300 {
-			result.Passed = true
-		} else if httpResp.StatusCode == http.StatusTooManyRequests {
-			result.Passed = true
-			result.Error = "Rate limited (429), but channel is reachable"
-		} else {
-			result.Passed = false
-			result.Error = "LLM returned status: " + httpResp.Status
-		}
-
-		results = append(results, result)
+		results = append(results, runChannelModelTest(c.Request.Context(), channel, req.Type, modelName))
 	}
 
 	c.JSON(http.StatusOK, results)

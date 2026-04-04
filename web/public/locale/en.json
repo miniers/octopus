@@ -623,14 +623,18 @@
     "models": {
       "selectAll": "Select All",
       "deselectAll": "Deselect All",
-      "test": "Test",
+      "test": "Test First Model",
       "testSelected": "Test Selected",
       "testing": "Testing...",
       "testPassed": "Passed",
       "testFailed": "Failed",
       "noModels": "No models",
       "selectedCount": "{count} selected",
-      "testSummary": "Test completed: {total} models, {passed} passed"
+      "testSummary": "Test completed: {total} models, {passed} passed",
+      "dragHint": "Drag the handle on the left to reorder displayed models",
+      "savingOrder": "Saving model order...",
+      "saveOrderFailed": "Failed to save model order",
+      "testRequestFailed": "Model test request failed"
     }
   },
   "doc": {

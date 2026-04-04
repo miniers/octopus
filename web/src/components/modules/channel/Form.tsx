@@ -38,6 +38,7 @@ export interface ChannelFormData {
     keys: ChannelKeyFormItem[];
     model: string;
     custom_model: string;
+    model_order?: string;
     enabled: boolean;
     proxy: boolean;
     auto_sync: boolean;

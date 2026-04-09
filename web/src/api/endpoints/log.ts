@@ -152,6 +152,11 @@ export function useLogs(options: { pageSize?: number } = {}) {
         return merged;
     }, [logsQuery.data]);
 
+    const visibleActiveLogs = useMemo(() => {
+        const completedLogIds = new Set(logs.map((log) => log.id));
+        return activeLogs.filter((log) => !completedLogIds.has(log.id));
+    }, [activeLogs, logs]);
+
     const loadMore = useCallback(async () => {
         if (!logsQuery.hasNextPage) return;
         if (logsQuery.isFetchingNextPage) return;
@@ -211,11 +216,23 @@ export function useLogs(options: { pageSize?: number } = {}) {
                                         return { pages: [[log]], pageParams: [1] };
                                     }
 
-                                    const exists = old.pages.some((p) => p?.some((x) => x.id === log.id));
-                                    if (exists) return old;
+                                    let updated = false;
+                                    const pages = old.pages.map((page) => {
+                                        if (!page) return [];
 
-                                    const firstPage = old.pages[0] ?? [];
-                                    return { ...old, pages: [[log, ...firstPage], ...old.pages.slice(1)] };
+                                        return page.map((item) => {
+                                            if (item.id !== log.id) return item;
+                                            updated = true;
+                                            return { ...item, ...log };
+                                        });
+                                    });
+
+                                    if (updated) {
+                                        return { ...old, pages };
+                                    }
+
+                                    const firstPage = pages[0] ?? [];
+                                    return { ...old, pages: [[log, ...firstPage], ...pages.slice(1)] };
                                 }
                             );
                         }
@@ -254,7 +271,7 @@ export function useLogs(options: { pageSize?: number } = {}) {
 
     return {
         logs,
-        activeLogs,
+        activeLogs: visibleActiveLogs,
         isConnected,
         error,
         hasMore: !!logsQuery.hasNextPage,

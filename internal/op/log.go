@@ -10,7 +10,6 @@ import (
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/log"
-	"github.com/bestruirui/octopus/internal/utils/snowflake"
 )
 
 const relayLogMaxSize = 20
@@ -260,7 +259,6 @@ func RelayLogAdd(ctx context.Context, relayLog model.RelayLog) error {
 	if !enabled {
 		maxSize = relayLogMaxSizeNoDB
 	}
-	relayLog.ID = snowflake.GenerateID()
 	go notifySubscribers(relayLog)
 
 	relayLogCacheLock.Lock()

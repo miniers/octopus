@@ -57,7 +57,7 @@ func Handler(inboundType inbound.InboundType, c *gin.Context) {
 	}
 
 	// 初始化 Metrics
-	metrics := NewRelayMetrics(apiKeyID, requestModel, internalRequest)
+	metrics := NewRelayMetrics(apiKeyID, requestModel, group.ID, internalRequest)
 
 	// 创建活跃请求记录（实时日志）
 	metrics.CreateActiveLog()
@@ -154,16 +154,39 @@ func Handler(inboundType inbound.InboundType, c *gin.Context) {
 			firstTokenTimeOutSec: group.FirstTokenTimeOut,
 		}
 
-		result := ra.attempt()
-		if result.Success {
-			metrics.Save(c.Request.Context(), true, nil, iter.Attempts())
-			return
+		retryCount := item.RetryCount
+		if retryCount < 0 {
+			retryCount = 0
 		}
-		if result.Written {
-			metrics.Save(c.Request.Context(), false, result.Err, iter.Attempts())
-			return
+		retryInterval := item.RetryInterval
+		if retryInterval < 0 {
+			retryInterval = 0
 		}
-		lastErr = result.Err
+
+		for attemptIndex := 0; attemptIndex <= retryCount; attemptIndex++ {
+			if attemptIndex > 0 {
+				log.Warnf("retrying group item %d on channel=%d model=%s (%d/%d), wait=%dms", item.ID, item.ChannelID, item.ModelName, attemptIndex, retryCount, retryInterval)
+				if retryInterval > 0 {
+					select {
+					case <-c.Request.Context().Done():
+						metrics.Save(c.Request.Context(), false, context.Canceled, iter.Attempts())
+						return
+					case <-time.After(time.Duration(retryInterval) * time.Millisecond):
+					}
+				}
+			}
+
+			result := ra.attempt()
+			if result.Success {
+				metrics.Save(c.Request.Context(), true, nil, iter.Attempts())
+				return
+			}
+			if result.Written {
+				metrics.Save(c.Request.Context(), false, result.Err, iter.Attempts())
+				return
+			}
+			lastErr = result.Err
+		}
 	}
 
 	// 所有通道都失败

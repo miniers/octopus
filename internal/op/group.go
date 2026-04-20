@@ -2,17 +2,54 @@ package op
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
-	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 var groupCache = cache.New[int, model.Group](16)
 var groupMap = cache.New[string, model.Group](16)
+
+var (
+	ErrGroupNotFound     = errors.New("group not found")
+	ErrGroupItemNotFound = errors.New("group item not found")
+)
+
+type GroupItemLatestResult struct {
+	Status     model.GroupItemResultStatus
+	Error      string
+	Delay      int
+	Source     model.GroupItemResultSource
+	ObservedAt int64
+}
+
+func normalizeRetryCount(v int) int {
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+func normalizeRetryInterval(v int) int {
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+func trimLatestError(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if len(msg) <= 4096 {
+		return msg
+	}
+	return strings.TrimSpace(msg[:4096]) + "\n...(truncated)"
+}
 
 func GroupList(ctx context.Context) ([]model.Group, error) {
 	groups := make([]model.Group, 0, groupCache.Len())
@@ -33,7 +70,7 @@ func GroupListModel(ctx context.Context) ([]string, error) {
 func GroupGet(id int, ctx context.Context) (*model.Group, error) {
 	group, ok := groupCache.Get(id)
 	if !ok {
-		return nil, fmt.Errorf("group not found")
+		return nil, ErrGroupNotFound
 	}
 	return &group, nil
 }
@@ -41,12 +78,16 @@ func GroupGet(id int, ctx context.Context) (*model.Group, error) {
 func GroupGetMap(name string, ctx context.Context) (model.Group, error) {
 	items, ok := groupMap.Get(name)
 	if !ok {
-		return model.Group{}, fmt.Errorf("group not found")
+		return model.Group{}, ErrGroupNotFound
 	}
 	return items, nil
 }
 
 func GroupCreate(group *model.Group, ctx context.Context) error {
+	for i := range group.Items {
+		group.Items[i].RetryCount = normalizeRetryCount(group.Items[i].RetryCount)
+		group.Items[i].RetryInterval = normalizeRetryInterval(group.Items[i].RetryInterval)
+	}
 	if err := db.GetDB().WithContext(ctx).Create(group).Error; err != nil {
 		return err
 	}
@@ -58,7 +99,7 @@ func GroupCreate(group *model.Group, ctx context.Context) error {
 func GroupUpdate(req *model.GroupUpdateRequest, ctx context.Context) (*model.Group, error) {
 	oldGroup, ok := groupCache.Get(req.ID)
 	if !ok {
-		return nil, fmt.Errorf("group not found")
+		return nil, ErrGroupNotFound
 	}
 	oldName := oldGroup.Name
 
@@ -100,7 +141,6 @@ func GroupUpdate(req *model.GroupUpdateRequest, ctx context.Context) (*model.Gro
 		}
 	}
 
-	// 删除 items
 	if len(req.ItemsToDelete) > 0 {
 		if err := tx.Where("id IN ? AND group_id = ?", req.ItemsToDelete, req.ID).Delete(&model.GroupItem{}).Error; err != nil {
 			tx.Rollback()
@@ -108,40 +148,34 @@ func GroupUpdate(req *model.GroupUpdateRequest, ctx context.Context) (*model.Gro
 		}
 	}
 
-	// 批量更新 items
 	if len(req.ItemsToUpdate) > 0 {
-		ids := make([]int, len(req.ItemsToUpdate))
-		priorityCase := "CASE id"
-		weightCase := "CASE id"
-		for i, item := range req.ItemsToUpdate {
-			ids[i] = item.ID
-			priorityCase += fmt.Sprintf(" WHEN %d THEN %d", item.ID, item.Priority)
-			weightCase += fmt.Sprintf(" WHEN %d THEN %d", item.ID, item.Weight)
-		}
-		priorityCase += " END"
-		weightCase += " END"
-
-		if err := tx.Model(&model.GroupItem{}).
-			Where("id IN ? AND group_id = ?", ids, req.ID).
-			Updates(map[string]interface{}{
-				"priority": gorm.Expr(priorityCase),
-				"weight":   gorm.Expr(weightCase),
-			}).Error; err != nil {
-			tx.Rollback()
-			return nil, fmt.Errorf("failed to update items: %w", err)
+		for _, item := range req.ItemsToUpdate {
+			updatesMap := map[string]interface{}{
+				"priority":       item.Priority,
+				"weight":         item.Weight,
+				"retry_count":    normalizeRetryCount(item.RetryCount),
+				"retry_interval": normalizeRetryInterval(item.RetryInterval),
+			}
+			if err := tx.Model(&model.GroupItem{}).
+				Where("id = ? AND group_id = ?", item.ID, req.ID).
+				Updates(updatesMap).Error; err != nil {
+				tx.Rollback()
+				return nil, fmt.Errorf("failed to update items: %w", err)
+			}
 		}
 	}
 
-	// 批量新增 items
 	if len(req.ItemsToAdd) > 0 {
 		newItems := make([]model.GroupItem, len(req.ItemsToAdd))
 		for i, item := range req.ItemsToAdd {
 			newItems[i] = model.GroupItem{
-				GroupID:   req.ID,
-				ChannelID: item.ChannelID,
-				ModelName: item.ModelName,
-				Priority:  item.Priority,
-				Weight:    item.Weight,
+				GroupID:       req.ID,
+				ChannelID:     item.ChannelID,
+				ModelName:     item.ModelName,
+				Priority:      item.Priority,
+				Weight:        item.Weight,
+				RetryCount:    normalizeRetryCount(item.RetryCount),
+				RetryInterval: normalizeRetryInterval(item.RetryInterval),
 			}
 		}
 		if err := tx.Create(&newItems).Error; err != nil {
@@ -154,7 +188,6 @@ func GroupUpdate(req *model.GroupUpdateRequest, ctx context.Context) (*model.Gro
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	// 刷新缓存并返回最新数据
 	if err := groupRefreshCacheByID(req.ID, ctx); err != nil {
 		return nil, err
 	}
@@ -169,7 +202,7 @@ func GroupUpdate(req *model.GroupUpdateRequest, ctx context.Context) (*model.Gro
 func GroupDel(id int, ctx context.Context) error {
 	group, ok := groupCache.Get(id)
 	if !ok {
-		return fmt.Errorf("group not found")
+		return ErrGroupNotFound
 	}
 
 	tx := db.GetDB().WithContext(ctx).Begin()
@@ -200,9 +233,11 @@ func GroupDel(id int, ctx context.Context) error {
 
 func GroupItemAdd(item *model.GroupItem, ctx context.Context) error {
 	if _, ok := groupCache.Get(item.GroupID); !ok {
-		return fmt.Errorf("group not found")
+		return ErrGroupNotFound
 	}
 
+	item.RetryCount = normalizeRetryCount(item.RetryCount)
+	item.RetryInterval = normalizeRetryInterval(item.RetryInterval)
 	if err := db.GetDB().WithContext(ctx).Create(item).Error; err != nil {
 		return err
 	}
@@ -217,7 +252,7 @@ func GroupItemBatchAdd(groupID int, items []model.GroupIDAndLLMName, ctx context
 
 	group, ok := groupCache.Get(groupID)
 	if !ok {
-		return fmt.Errorf("group not found")
+		return ErrGroupNotFound
 	}
 
 	seen := make(map[string]struct{}, len(items))
@@ -247,11 +282,13 @@ func GroupItemBatchAdd(groupID int, items []model.GroupIDAndLLMName, ctx context
 	newItems := make([]model.GroupItem, 0, len(uniq))
 	for _, it := range uniq {
 		newItems = append(newItems, model.GroupItem{
-			GroupID:   groupID,
-			ChannelID: it.ChannelID,
-			ModelName: it.ModelName,
-			Priority:  nextPriority,
-			Weight:    1,
+			GroupID:       groupID,
+			ChannelID:     it.ChannelID,
+			ModelName:     it.ModelName,
+			Priority:      nextPriority,
+			Weight:        1,
+			RetryCount:    0,
+			RetryInterval: 0,
 		})
 		nextPriority++
 	}
@@ -269,8 +306,10 @@ func GroupItemBatchAdd(groupID int, items []model.GroupIDAndLLMName, ctx context
 }
 
 func GroupItemUpdate(item *model.GroupItem, ctx context.Context) error {
+	item.RetryCount = normalizeRetryCount(item.RetryCount)
+	item.RetryInterval = normalizeRetryInterval(item.RetryInterval)
 	if err := db.GetDB().WithContext(ctx).Model(item).
-		Select("ModelName", "Priority", "Weight").
+		Select("ModelName", "Priority", "Weight", "RetryCount", "RetryInterval").
 		Updates(item).Error; err != nil {
 		return err
 	}
@@ -281,7 +320,7 @@ func GroupItemUpdate(item *model.GroupItem, ctx context.Context) error {
 func GroupItemDel(id int, ctx context.Context) error {
 	var item model.GroupItem
 	if err := db.GetDB().WithContext(ctx).First(&item, id).Error; err != nil {
-		return fmt.Errorf("group item not found")
+		return ErrGroupItemNotFound
 	}
 
 	if err := db.GetDB().WithContext(ctx).Delete(&item).Error; err != nil {
@@ -289,6 +328,52 @@ func GroupItemDel(id int, ctx context.Context) error {
 	}
 
 	return groupRefreshCacheByID(item.GroupID, ctx)
+}
+
+func GroupItemGet(id int, ctx context.Context) (*model.GroupItem, error) {
+	var item model.GroupItem
+	if err := db.GetDB().WithContext(ctx).First(&item, id).Error; err != nil {
+		return nil, ErrGroupItemNotFound
+	}
+	return &item, nil
+}
+
+func GroupItemUpdateLatestResult(itemID int, result GroupItemLatestResult, ctx context.Context) error {
+	item, err := GroupItemGet(itemID, ctx)
+	if err != nil {
+		return err
+	}
+	updates := map[string]interface{}{
+		"latest_status":      result.Status,
+		"latest_error":       trimLatestError(result.Error),
+		"latest_delay":       result.Delay,
+		"latest_source":      result.Source,
+		"latest_observed_at": result.ObservedAt,
+	}
+	if err := db.GetDB().WithContext(ctx).
+		Model(&model.GroupItem{}).
+		Where("id = ?", itemID).
+		Updates(updates).Error; err != nil {
+		return fmt.Errorf("failed to update group item result: %w", err)
+	}
+	return groupRefreshCacheByID(item.GroupID, ctx)
+}
+
+func GroupItemUpdateLatestResultByGroupAndModel(groupID, channelID int, modelName string, result GroupItemLatestResult, ctx context.Context) error {
+	updates := map[string]interface{}{
+		"latest_status":      result.Status,
+		"latest_error":       trimLatestError(result.Error),
+		"latest_delay":       result.Delay,
+		"latest_source":      result.Source,
+		"latest_observed_at": result.ObservedAt,
+	}
+	if err := db.GetDB().WithContext(ctx).
+		Model(&model.GroupItem{}).
+		Where("group_id = ? AND channel_id = ? AND model_name = ?", groupID, channelID, modelName).
+		Updates(updates).Error; err != nil {
+		return fmt.Errorf("failed to update group item result: %w", err)
+	}
+	return groupRefreshCacheByID(groupID, ctx)
 }
 
 // GroupItemBatchDelByChannelAndModels 根据渠道ID和模型名称批量删除分组项
@@ -337,6 +422,41 @@ func GroupItemList(groupID int, ctx context.Context) ([]model.GroupItem, error) 
 		return nil, err
 	}
 	return items, nil
+}
+
+func GroupItemsTouchRelayResult(groupID int, attempts []model.ChannelAttempt, success bool, finalErr error, observedAt time.Time, ctx context.Context) error {
+	if groupID == 0 || len(attempts) == 0 {
+		return nil
+	}
+
+	for _, attempt := range attempts {
+		if attempt.ChannelID == 0 || attempt.ModelName == "" {
+			continue
+		}
+		status := model.GroupItemResultStatusFailed
+		if attempt.Status == model.AttemptSuccess {
+			status = model.GroupItemResultStatusSuccess
+		} else if attempt.Status != model.AttemptFailed {
+			continue
+		}
+		errMsg := attempt.Msg
+		if success && attempt.Status == model.AttemptSuccess {
+			errMsg = ""
+		}
+		if !success && finalErr != nil && attempt.Status == model.AttemptFailed && errMsg == "" {
+			errMsg = finalErr.Error()
+		}
+		if err := GroupItemUpdateLatestResultByGroupAndModel(groupID, attempt.ChannelID, attempt.ModelName, GroupItemLatestResult{
+			Status:     status,
+			Error:      errMsg,
+			Delay:      attempt.Duration,
+			Source:     model.GroupItemResultSourceRelay,
+			ObservedAt: observedAt.Unix(),
+		}, ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func groupRefreshCache(ctx context.Context) error {

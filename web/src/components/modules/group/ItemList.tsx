@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { Layers, GripVertical, X, Trash2 } from 'lucide-react';
+import { Layers, GripVertical, X, Trash2, Play, LoaderCircle } from 'lucide-react';
 import {
     DragDropContext,
     Draggable,
@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { getModelIcon } from '@/lib/model-icons';
 import type { LLMChannel } from '@/api/endpoints/model';
+import type { GroupItemResultSource, GroupItemResultStatus } from '@/api/endpoints/group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 import { useTranslations } from 'next-intl';
 
@@ -20,6 +21,13 @@ export interface SelectedMember extends LLMChannel {
     id: string;
     item_id?: number;
     weight?: number;
+    retry_count?: number;
+    retry_interval?: number;
+    latest_status?: GroupItemResultStatus;
+    latest_error?: string;
+    latest_delay?: number;
+    latest_source?: GroupItemResultSource;
+    latest_observed_at?: number;
 }
 
 function reorderList<T>(list: T[], startIndex: number, endIndex: number): T[] {
@@ -27,6 +35,11 @@ function reorderList<T>(list: T[], startIndex: number, endIndex: number): T[] {
     const [removed] = result.splice(startIndex, 1);
     result.splice(endIndex, 0, removed);
     return result;
+}
+
+function formatObservedAt(timestamp?: number): string | null {
+    if (!timestamp || timestamp <= 0) return null;
+    return new Date(timestamp * 1000).toLocaleString();
 }
 
 type MemberItemDnd = {
@@ -40,9 +53,15 @@ function MemberItem({
     member,
     onRemove,
     onWeightChange,
+    onRetryCountChange,
+    onRetryIntervalChange,
+    onTest,
+    isTesting,
     isRemoving,
     index,
     showWeight = false,
+    showRetry = false,
+    showTestAction = false,
     showConfirmDelete = true,
     layoutScope,
     dnd,
@@ -50,9 +69,15 @@ function MemberItem({
     member: SelectedMember;
     onRemove: (id: string) => void;
     onWeightChange?: (id: string, weight: number) => void;
+    onRetryCountChange?: (id: string, retryCount: number) => void;
+    onRetryIntervalChange?: (id: string, retryInterval: number) => void;
+    onTest?: (id: string) => void;
+    isTesting?: boolean;
     isRemoving?: boolean;
     index: number;
     showWeight?: boolean;
+    showRetry?: boolean;
+    showTestAction?: boolean;
     showConfirmDelete?: boolean;
     layoutScope?: string;
     dnd: MemberItemDnd;
@@ -60,11 +85,30 @@ function MemberItem({
     const { Avatar: ModelAvatar } = getModelIcon(member.name);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const isDisabled = member.enabled === false;
+    const t = useTranslations('group');
+
+    const statusTone = member.latest_status === 'success'
+        ? 'bg-emerald-500/10 text-emerald-600'
+        : member.latest_status === 'failed'
+            ? 'bg-destructive/10 text-destructive'
+            : 'bg-muted text-muted-foreground';
+
+    const statusLabel = member.latest_status === 'success'
+        ? t('card.status.success')
+        : member.latest_status === 'failed'
+            ? t('card.status.failed')
+            : t('card.status.unknown');
+
+    const sourceLabel = member.latest_source === 'relay'
+        ? t('card.source.relay')
+        : member.latest_source === 'manual_test'
+            ? t('card.source.manualTest')
+            : null;
+    const observedAtLabel = formatObservedAt(member.latest_observed_at);
 
     return (
         <div
-            // DnD libraries provide imperative refs/props; the hook lint rule (`react-hooks/refs`)
-            // flags this pattern, but it's safe and required for correct drag behavior.
+            // DnD libraries provide imperative refs/props; this access pattern is required here.
             // eslint-disable-next-line react-hooks/refs
             ref={dnd.innerRef}
             // eslint-disable-next-line react-hooks/refs
@@ -72,9 +116,9 @@ function MemberItem({
             className={cn('rounded-lg grid transition-[grid-template-rows] duration-200', isRemoving ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]')}
             // eslint-disable-next-line react-hooks/refs
             style={{
-                /* eslint-disable-next-line react-hooks/refs */
+                // eslint-disable-next-line react-hooks/refs
                 ...(dnd.draggableProps?.style ?? {}),
-                /* eslint-disable-next-line react-hooks/refs */
+                // eslint-disable-next-line react-hooks/refs
                 ...(dnd.isDragging ? { zIndex: 50, boxShadow: '0 8px 32px rgba(0,0,0,0.15)' } : null),
             }}
         >
@@ -107,10 +151,10 @@ function MemberItem({
                     <ModelAvatar size={18} />
                 </span>
 
-                <div className="flex flex-col min-w-0 flex-1">
+                <div className="flex flex-col min-w-0 flex-1 gap-1">
                     <Tooltip side="top" sideOffset={10} align="start">
                         <TooltipTrigger className={cn(
-                            'text-sm font-medium truncate leading-tight',
+                            'text-sm font-medium truncate leading-tight text-left',
                             isDisabled && 'text-muted-foreground'
                         )}>
                             {member.name}
@@ -118,7 +162,57 @@ function MemberItem({
                         <TooltipContent key={member.name}>{member.name}</TooltipContent>
                     </Tooltip>
                     <span className="text-[10px] text-muted-foreground truncate leading-tight">{member.channel_name}</span>
+                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                        {member.latest_status === 'success' && observedAtLabel ? (
+                            <Tooltip side="top" sideOffset={10} align="start">
+                                <TooltipTrigger asChild>
+                                    <span className={cn('inline-flex cursor-help items-center rounded-full px-2 py-0.5', statusTone)}>{statusLabel}</span>
+                                </TooltipTrigger>
+                                <TooltipContent>{observedAtLabel}</TooltipContent>
+                            </Tooltip>
+                        ) : (
+                            <span className={cn('inline-flex items-center rounded-full px-2 py-0.5', statusTone)}>{statusLabel}</span>
+                        )}
+                        {typeof member.latest_delay === 'number' && member.latest_delay > 0 && (
+                            <span className="text-muted-foreground">{member.latest_delay}ms</span>
+                        )}
+                        {sourceLabel && <span className="text-muted-foreground">{sourceLabel}</span>}
+                        {member.latest_status === 'failed' && member.latest_error && (
+                            <Tooltip side="top" sideOffset={10} align="start">
+                                <TooltipTrigger asChild>
+                                    <button type="button" className="text-destructive underline decoration-dotted underline-offset-2">
+                                        {t('card.status.error')}
+                                    </button>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-sm whitespace-pre-wrap break-words">
+                                    {observedAtLabel ? `${observedAtLabel}\n${member.latest_error}` : member.latest_error}
+                                </TooltipContent>
+                            </Tooltip>
+                        )}
+                    </div>
                 </div>
+
+                {showRetry && (
+                    <div className="flex items-center gap-1 shrink-0">
+                        <input
+                            type="number"
+                            min={0}
+                            value={member.retry_count ?? 0}
+                            onChange={(e) => onRetryCountChange?.(member.id, Math.max(0, parseInt(e.target.value) || 0))}
+                            className="w-12 h-6 text-xs text-center rounded border border-border bg-muted/50 focus:outline-none focus:ring-1 focus:ring-primary"
+                            title={t('form.retryCount')}
+                        />
+                        <input
+                            type="number"
+                            min={0}
+                            step={100}
+                            value={member.retry_interval ?? 0}
+                            onChange={(e) => onRetryIntervalChange?.(member.id, Math.max(0, parseInt(e.target.value) || 0))}
+                            className="w-16 h-6 text-xs text-center rounded border border-border bg-muted/50 focus:outline-none focus:ring-1 focus:ring-primary"
+                            title={t('form.retryInterval')}
+                        />
+                    </div>
+                )}
 
                 {showWeight && (
                     <input
@@ -131,6 +225,22 @@ function MemberItem({
                             isDisabled && 'text-muted-foreground'
                         )}
                     />
+                )}
+
+                {showTestAction && onTest && member.item_id !== undefined && (
+                    <Tooltip side="top" sideOffset={10} align="center">
+                        <TooltipTrigger asChild>
+                            <button
+                                type="button"
+                                onClick={() => onTest(member.id)}
+                                disabled={!!isTesting}
+                                className="p-1.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 disabled:opacity-50 shrink-0"
+                            >
+                                {isTesting ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent>{isTesting ? t('card.testing') : t('card.test')}</TooltipContent>
+                    </Tooltip>
                 )}
 
                 {(!showConfirmDelete || !confirmDelete) && (
@@ -182,29 +292,19 @@ export interface MemberListProps {
     onReorder: (members: SelectedMember[]) => void;
     onRemove: (id: string) => void;
     onWeightChange?: (id: string, weight: number) => void;
-    /**
-     * When true, auto-scroll the list to bottom when a *new visible* member appears
-     * (i.e. a new member id is added). Useful in "editor" flows. Defaults to true.
-     */
+    onRetryCountChange?: (id: string, retryCount: number) => void;
+    onRetryIntervalChange?: (id: string, retryInterval: number) => void;
+    onTest?: (id: string) => void;
+    testingId?: string | null;
+    testingAll?: boolean;
     autoScrollOnAdd?: boolean;
     onDragStart?: () => void;
-    /**
-     * Called only when a drop results in a different order (i.e. commit reorder).
-     * Useful for persisting the new order.
-     */
     onDrop?: (members: SelectedMember[]) => void;
-    /**
-     * Called whenever a drag ends (including cancel / same-index drop).
-     * Useful for lifecycle cleanup (e.g. clearing "isDragging" flags).
-     */
     onDragFinish?: () => void;
     removingIds?: Set<string>;
     showWeight?: boolean;
-    /**
-     * When true, show a confirmation overlay before removing an item.
-     * When false, clicking the delete button removes the item immediately.
-     * Defaults to true.
-     */
+    showRetry?: boolean;
+    showTestAction?: boolean;
     showConfirmDelete?: boolean;
     layoutScope?: string;
 }
@@ -214,12 +314,19 @@ export function MemberList({
     onReorder,
     onRemove,
     onWeightChange,
+    onRetryCountChange,
+    onRetryIntervalChange,
+    onTest,
+    testingId,
+    testingAll = false,
     autoScrollOnAdd = true,
     onDragStart,
     onDrop,
     onDragFinish,
     removingIds = new Set(),
     showWeight = false,
+    showRetry = false,
+    showTestAction = false,
     showConfirmDelete = true,
     layoutScope: externalLayoutScope,
 }: MemberListProps) {
@@ -235,7 +342,6 @@ export function MemberList({
     const t = useTranslations('group');
 
     useEffect(() => {
-        // Skip the initial mount so we don't auto-scroll on first render / initial data load.
         if (!hasMountedRef.current) {
             hasMountedRef.current = true;
             prevMemberCountRef.current = members.length;
@@ -248,10 +354,7 @@ export function MemberList({
         }
 
         const hasNewMember = members.length > prevMemberCountRef.current;
-
-        // Auto-scroll only when member count increases (i.e. added; not reorder / not "unhide").
         if (hasNewMember) {
-            // Wait a tick for DOM/placeholder/layout to settle.
             requestAnimationFrame(() => {
                 const el = scrollContainerRef.current;
                 if (!el) return;
@@ -272,7 +375,6 @@ export function MemberList({
             onReorder(next);
             onDrop?.(next);
         } finally {
-            // Ensure drag lifecycle always finishes, even when drop is canceled.
             onDragFinish?.();
         }
     };
@@ -320,9 +422,15 @@ export function MemberList({
                                                 member={member}
                                                 onRemove={onRemove}
                                                 onWeightChange={onWeightChange}
+                                                onRetryCountChange={onRetryCountChange}
+                                                onRetryIntervalChange={onRetryIntervalChange}
+                                                onTest={onTest}
+                                                isTesting={testingAll || testingId === member.id}
                                                 isRemoving={removingIds.has(member.id)}
                                                 index={index}
                                                 showWeight={showWeight}
+                                                showRetry={showRetry}
+                                                showTestAction={showTestAction}
                                                 showConfirmDelete={showConfirmDelete}
                                                 layoutScope={layoutScope}
                                                 dnd={{

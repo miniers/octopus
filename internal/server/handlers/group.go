@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
@@ -26,6 +28,15 @@ func validateGroupName(name string) error {
 	return nil
 }
 
+func respondGroupTestError(c *gin.Context, err error) {
+	if errors.Is(err, op.ErrGroupNotFound) || errors.Is(err, op.ErrGroupItemNotFound) {
+		resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+		return
+	}
+	resp.Error(c, http.StatusInternalServerError, err.Error())
+	return
+}
+
 func init() {
 	router.NewGroupRouter("/api/v1/group").
 		Use(middleware.Auth()).
@@ -45,11 +56,15 @@ func init() {
 		AddRoute(
 			router.NewRoute("/delete/:id", http.MethodDelete).
 				Handle(deleteGroup),
+		).
+		AddRoute(
+			router.NewRoute("/test/:id", http.MethodPost).
+				Handle(testGroup),
+		).
+		AddRoute(
+			router.NewRoute("/test-item/:itemID", http.MethodPost).
+				Handle(testGroupItem),
 		)
-	// AddRoute(
-	// 	router.NewRoute("/auto-add-item", http.MethodPost).
-	// 		Handle(autoAddGroupItem),
-	// )
 }
 
 func getGroupList(c *gin.Context) {
@@ -126,22 +141,95 @@ func deleteGroup(c *gin.Context) {
 	resp.Success(c, "group deleted successfully")
 }
 
-// func autoAddGroupItem(c *gin.Context) {
-// 	var req struct {
-// 		ID int `json:"id"`
-// 	}
-// 	if err := c.ShouldBindJSON(&req); err != nil {
-// 		resp.Error(c, http.StatusBadRequest, err.Error())
-// 		return
-// 	}
-// 	if req.ID <= 0 {
-// 		resp.Error(c, http.StatusBadRequest, "invalid id")
-// 		return
-// 	}
-// 	err := worker.AutoAddGroupItem(req.ID, c.Request.Context())
-// 	if err != nil {
-// 		resp.Error(c, http.StatusInternalServerError, err.Error())
-// 		return
-// 	}
-// 	resp.Success(c, nil)
-// }
+type groupItemTestResponse struct {
+	ItemID       int                         `json:"item_id"`
+	GroupID      int                         `json:"group_id"`
+	ChannelID    int                         `json:"channel_id"`
+	ModelName    string                      `json:"model_name"`
+	Passed       bool                        `json:"passed"`
+	Error        string                      `json:"error,omitempty"`
+	Delay        int                         `json:"delay,omitempty"`
+	Source       model.GroupItemResultSource `json:"source"`
+	ObservedAt   int64                       `json:"observed_at"`
+	LatestStatus model.GroupItemResultStatus `json:"latest_status"`
+}
+
+func runGroupItemManualTest(item *model.GroupItem, c *gin.Context) (*groupItemTestResponse, error) {
+	channel, err := op.ChannelGet(item.ChannelID, c.Request.Context())
+	if err != nil {
+		return nil, err
+	}
+	result := runChannelModelTest(c.Request.Context(), channel, channel.Type, item.ModelName)
+	observedAt := time.Now().Unix()
+	latestStatus := model.GroupItemResultStatusFailed
+	if result.Passed {
+		latestStatus = model.GroupItemResultStatusSuccess
+	}
+	if err := op.GroupItemUpdateLatestResult(item.ID, op.GroupItemLatestResult{
+		Status:     latestStatus,
+		Error:      result.Error,
+		Delay:      result.Delay,
+		Source:     model.GroupItemResultSourceManualTest,
+		ObservedAt: observedAt,
+	}, c.Request.Context()); err != nil {
+		return nil, err
+	}
+	return &groupItemTestResponse{
+		ItemID:       item.ID,
+		GroupID:      item.GroupID,
+		ChannelID:    item.ChannelID,
+		ModelName:    item.ModelName,
+		Passed:       result.Passed,
+		Error:        result.Error,
+		Delay:        result.Delay,
+		Source:       model.GroupItemResultSourceManualTest,
+		ObservedAt:   observedAt,
+		LatestStatus: latestStatus,
+	}, nil
+}
+
+func testGroup(c *gin.Context) {
+	idNum, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	if _, err := op.GroupGet(idNum, c.Request.Context()); err != nil {
+		respondGroupTestError(c, err)
+		return
+	}
+	items, err := op.GroupItemList(idNum, c.Request.Context())
+	if err != nil {
+		respondGroupTestError(c, err)
+		return
+	}
+	results := make([]groupItemTestResponse, 0, len(items))
+	for i := range items {
+		result, runErr := runGroupItemManualTest(&items[i], c)
+		if runErr != nil {
+			respondGroupTestError(c, runErr)
+			return
+		}
+		results = append(results, *result)
+	}
+	resp.Success(c, results)
+}
+
+func testGroupItem(c *gin.Context) {
+	itemID, err := strconv.Atoi(c.Param("itemID"))
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	item, err := op.GroupItemGet(itemID, c.Request.Context())
+	if err != nil {
+		respondGroupTestError(c, err)
+		return
+	}
+	result, err := runGroupItemManualTest(item, c)
+	if err != nil {
+		respondGroupTestError(c, err)
+		return
+	}
+	resp.Success(c, result)
+}

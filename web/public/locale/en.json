@@ -363,7 +363,20 @@
       "submitting": "Creating..."
     },
     "card": {
-      "empty": "No rules"
+      "empty": "No rules",
+      "test": "Test",
+      "testAll": "Test all",
+      "testing": "Testing...",
+      "source": {
+        "relay": "Live relay",
+        "manualTest": "Manual test"
+      },
+      "status": {
+        "success": "Success",
+        "failed": "Failed",
+        "unknown": "Untested",
+        "error": "Error details"
+      }
     },
     "detail": {
       "actions": {
@@ -390,7 +403,9 @@
       "clear": "Clear",
       "selectChannel": "Channel",
       "selectModel": "Model",
-      "nameRule": "Group name cannot contain spaces or colons (: / ：)"
+      "nameRule": "Group name cannot contain spaces or colons (: / ：)",
+      "retryCount": "Retry Count",
+      "retryInterval": "Retry Interval (ms)"
     },
     "mode": {
       "roundRobin": "Round Robin",

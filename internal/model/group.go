@@ -2,11 +2,25 @@ package model
 
 type GroupMode int
 
+type GroupItemResultStatus string
+
+type GroupItemResultSource string
+
 const (
 	GroupModeRoundRobin GroupMode = 1 // 轮询：依次循环选择渠道
 	GroupModeRandom     GroupMode = 2 // 随机：每次随机选择一个渠道
 	GroupModeFailover   GroupMode = 3 // 故障转移：按优先级选择，失败时降级到下一个
 	GroupModeWeighted   GroupMode = 4 // 加权分配：按优权重分配流量
+)
+
+const (
+	GroupItemResultStatusSuccess GroupItemResultStatus = "success"
+	GroupItemResultStatusFailed  GroupItemResultStatus = "failed"
+)
+
+const (
+	GroupItemResultSourceManualTest GroupItemResultSource = "manual_test"
+	GroupItemResultSourceRelay      GroupItemResultSource = "relay"
 )
 
 type Group struct {
@@ -20,12 +34,19 @@ type Group struct {
 }
 
 type GroupItem struct {
-	ID        int    `json:"id" gorm:"primaryKey"`
-	GroupID   int    `json:"group_id" gorm:"not null;index:idx_group_channel_model,unique"` // 创建时不携带此字段,更新时需要
-	ChannelID int    `json:"channel_id" gorm:"not null;index:idx_group_channel_model,unique"`
-	ModelName string `json:"model_name" gorm:"not null;index:idx_group_channel_model,unique"`
-	Priority  int    `json:"priority"`
-	Weight    int    `json:"weight"`
+	ID               int                   `json:"id" gorm:"primaryKey"`
+	GroupID          int                   `json:"group_id" gorm:"not null;index:idx_group_channel_model,unique"` // 创建时不携带此字段,更新时需要
+	ChannelID        int                   `json:"channel_id" gorm:"not null;index:idx_group_channel_model,unique"`
+	ModelName        string                `json:"model_name" gorm:"not null;index:idx_group_channel_model,unique"`
+	Priority         int                   `json:"priority"`
+	Weight           int                   `json:"weight"`
+	RetryCount       int                   `json:"retry_count"`
+	RetryInterval    int                   `json:"retry_interval"` // 毫秒
+	LatestStatus     GroupItemResultStatus `json:"latest_status,omitempty"`
+	LatestError      string                `json:"latest_error,omitempty" gorm:"type:text"`
+	LatestDelay      int                   `json:"latest_delay,omitempty"`
+	LatestSource     GroupItemResultSource `json:"latest_source,omitempty"`
+	LatestObservedAt int64                 `json:"latest_observed_at,omitempty"`
 }
 
 // GroupUpdateRequest 分组更新请求 - 仅包含变更的数据
@@ -43,18 +64,23 @@ type GroupUpdateRequest struct {
 
 // GroupItemAddRequest 新增 item 请求
 type GroupItemAddRequest struct {
-	ChannelID int    `json:"channel_id" binding:"required"`
-	ModelName string `json:"model_name" binding:"required"`
-	Priority  int    `json:"priority,omitempty"`
-	Weight    int    `json:"weight,omitempty"`
+	ChannelID     int    `json:"channel_id" binding:"required"`
+	ModelName     string `json:"model_name" binding:"required"`
+	Priority      int    `json:"priority,omitempty"`
+	Weight        int    `json:"weight,omitempty"`
+	RetryCount    int    `json:"retry_count,omitempty"`
+	RetryInterval int    `json:"retry_interval,omitempty"`
 }
 
 // GroupItemUpdateRequest 更新 item 请求
 type GroupItemUpdateRequest struct {
-	ID       int `json:"id" binding:"required"`
-	Priority int `json:"priority,omitempty"`
-	Weight   int `json:"weight,omitempty"`
+	ID            int `json:"id" binding:"required"`
+	Priority      int `json:"priority,omitempty"`
+	Weight        int `json:"weight,omitempty"`
+	RetryCount    int `json:"retry_count,omitempty"`
+	RetryInterval int `json:"retry_interval,omitempty"`
 }
+
 type GroupIDAndLLMName struct {
 	ChannelID int
 	ModelName string

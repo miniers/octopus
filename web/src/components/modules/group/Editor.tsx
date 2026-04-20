@@ -154,6 +154,8 @@ function SortSection({
     onReorder,
     onRemove,
     onWeightChange,
+    onRetryCountChange,
+    onRetryIntervalChange,
     removingIds,
     showWeight,
     onClear,
@@ -162,6 +164,8 @@ function SortSection({
     onReorder: (members: SelectedMember[]) => void;
     onRemove: (id: string) => void;
     onWeightChange: (id: string, weight: number) => void;
+    onRetryCountChange: (id: string, retryCount: number) => void;
+    onRetryIntervalChange: (id: string, retryInterval: number) => void;
     removingIds: Set<string>;
     showWeight: boolean;
     onClear: () => void;
@@ -202,8 +206,11 @@ function SortSection({
                     onReorder={onReorder}
                     onRemove={onRemove}
                     onWeightChange={onWeightChange}
+                    onRetryCountChange={onRetryCountChange}
+                    onRetryIntervalChange={onRetryIntervalChange}
                     removingIds={removingIds}
                     showWeight={showWeight}
+                    showRetry
                     showConfirmDelete={false}
                 />
             </div>
@@ -294,6 +301,14 @@ export function GroupEditor({
         setSelectedMembers((prev) => prev.map((m) => m.id === id ? { ...m, weight } : m));
     }, []);
 
+    const handleRetryCountChange = useCallback((id: string, retryCount: number) => {
+        setSelectedMembers((prev) => prev.map((m) => m.id === id ? { ...m, retry_count: retryCount } : m));
+    }, []);
+
+    const handleRetryIntervalChange = useCallback((id: string, retryInterval: number) => {
+        setSelectedMembers((prev) => prev.map((m) => m.id === id ? { ...m, retry_interval: retryInterval } : m));
+    }, []);
+
     const handleRemoveMember = useCallback((id: string) => {
         setRemovingIds((prev) => new Set(prev).add(id));
         setTimeout(() => {
@@ -301,6 +316,7 @@ export function GroupEditor({
             setRemovingIds((prev) => { const n = new Set(prev); n.delete(id); return n; });
         }, 200);
     }, []);
+
 
     const handleClearMembers = useCallback(() => {
         setSelectedMembers([]);
@@ -456,6 +472,8 @@ export function GroupEditor({
                                 onReorder={setSelectedMembers}
                                 onRemove={handleRemoveMember}
                                 onWeightChange={handleWeightChange}
+                                onRetryCountChange={handleRetryCountChange}
+                                onRetryIntervalChange={handleRetryIntervalChange}
                                 removingIds={removingIds}
                                 showWeight={mode === 4}
                                 onClear={handleClearMembers}

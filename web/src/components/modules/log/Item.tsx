@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, useEffect } from 'react';
-import { Clock, Cpu, Zap, AlertCircle, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, ChevronDown, ChevronUp, Pin } from 'lucide-react';
+import { Clock, Cpu, Zap, AlertCircle, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, ChevronDown, ChevronUp, Pin, KeyRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { motion, AnimatePresence } from 'motion/react';
 import JsonView from '@uiw/react-json-view';
@@ -9,6 +9,7 @@ import { githubDarkTheme } from '@uiw/react-json-view/githubDark';
 import { githubLightTheme } from '@uiw/react-json-view/githubLight';
 import { useTheme } from 'next-themes';
 import { type RelayLog, type ChannelAttempt } from '@/api/endpoints/log';
+import { useAPIKeyList } from '@/api/endpoints/apikey';
 import { getModelIcon } from '@/lib/model-icons';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -197,9 +198,14 @@ function DeferredJsonContent({ content, fallbackText }: { content: string | unde
 
 export function LogCard({ log }: { log: RelayLog }) {
     const t = useTranslations('log.card');
+    const { data: apiKeys = [] } = useAPIKeyList();
     const { Avatar: ModelAvatar, color: brandColor } = useMemo(
         () => getModelIcon(log.actual_model_name),
         [log.actual_model_name]
+    );
+    const apiKeyName = useMemo(
+        () => apiKeys.find((item) => item.id === log.api_key_id)?.name ?? `API Key #${log.api_key_id}`,
+        [apiKeys, log.api_key_id]
     );
 
     const hasError = !!log.error;
@@ -255,6 +261,10 @@ export function LogCard({ log }: { log: RelayLog }) {
                                 <div className="flex items-center gap-1.5">
                                     <Clock className="size-3.5 shrink-0" style={{ color: brandColor }} />
                                     <span>{formatTime(log.time)}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                    <KeyRound className="size-3.5 shrink-0 text-sky-500" />
+                                    <span>{apiKeyName}</span>
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                     <Zap className="size-3.5 shrink-0 text-amber-500" />
@@ -522,6 +532,7 @@ interface ActiveLogCardProps {
 
 export function ActiveLogCard({ log }: ActiveLogCardProps) {
     const t = useTranslations('log.card');
+    const { data: apiKeys = [] } = useAPIKeyList();
     const elapsedSec = useElapsedTime(log.time);
     const elapsedMs = Math.floor(elapsedSec * 1000);
 
@@ -534,6 +545,10 @@ export function ActiveLogCard({ log }: ActiveLogCardProps) {
     const hasOptimizerActions = !!log.optimizer_actions?.length;
     const statusColor = isPending ? 'text-amber-500' : 'text-blue-500';
     const statusBg = isPending ? 'bg-amber-500/10' : 'bg-blue-500/10';
+    const apiKeyName = useMemo(
+        () => apiKeys.find((item) => item.id === log.api_key_id)?.name ?? `API Key #${log.api_key_id}`,
+        [apiKeys, log.api_key_id]
+    );
 
     return (
         <div className={cn(
@@ -582,10 +597,14 @@ export function ActiveLogCard({ log }: ActiveLogCardProps) {
                             </Badge>
                         )}
                     </div>
-                    <div className="grid grid-cols-2 md:grid-cols-5 gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground">
+                    <div className="grid grid-cols-2 md:grid-cols-6 gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground">
                         <div className="flex items-center gap-1.5">
                             <Clock className="size-3.5 shrink-0" style={{ color: brandColor }} />
                             <span>{formatTime(log.time)}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <KeyRound className="size-3.5 shrink-0 text-sky-500" />
+                            <span>{apiKeyName}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
                             {log.ftut > 0 ? (

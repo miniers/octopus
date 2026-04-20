@@ -20,6 +20,7 @@ type RelayMetrics struct {
 	ID           int64
 	APIKeyID     int
 	RequestModel string
+	GroupID      int
 	StartTime    time.Time
 
 	// 首 Token 时间
@@ -40,11 +41,12 @@ type RelayMetrics struct {
 	activeCreated bool
 }
 
-func NewRelayMetrics(apiKeyID int, requestModel string, req *transformerModel.InternalLLMRequest) *RelayMetrics {
+func NewRelayMetrics(apiKeyID int, requestModel string, groupID int, req *transformerModel.InternalLLMRequest) *RelayMetrics {
 	return &RelayMetrics{
 		ID:              snowflake.GenerateID(),
 		APIKeyID:        apiKeyID,
 		RequestModel:    requestModel,
+		GroupID:         groupID,
 		StartTime:       time.Now(),
 		InternalRequest: req,
 	}
@@ -59,11 +61,10 @@ func (m *RelayMetrics) CreateActiveLog() {
 	relayLog := model.RelayLog{
 		ID:               m.ID,
 		Time:             m.StartTime.Unix(),
+		APIKeyID:         m.APIKeyID,
 		RequestModelName: m.RequestModel,
 		Status:           model.RelayStatusPending,
 		OptimizerActions: append([]string(nil), m.OptimizerActions...),
-		// 注意：活跃请求不存储请求内容，避免与最终日志重复
-		// 请求内容只在最终保存时记录
 	}
 
 	op.RelayLogActiveCreate(relayLog)
@@ -80,20 +81,17 @@ func (m *RelayMetrics) SetOptimizerActions(actions []string) {
 	})
 }
 
-// SetRunning 设置请求为运行中状态（找到渠道并开始转发时调用）
 func (m *RelayMetrics) SetRunning(channelName string, channelID int, actualModel string) {
 	m.ActualModel = actualModel
 	op.RelayLogActiveSetRunning(m.ID, channelName, channelID, actualModel)
 }
 
-// UpdateActiveTokens 更新活跃请求的 token 数（流式接收 chunk 时调用）
 func (m *RelayMetrics) UpdateActiveTokens(inputTokens, outputTokens int) {
 	op.RelayLogActiveUpdateTokens(m.ID, inputTokens, outputTokens)
 }
 
 func (m *RelayMetrics) SetFirstTokenTime(t time.Time) {
 	m.FirstTokenTime = t
-	// 实时更新活跃请求的首字时间
 	ftut := int(t.Sub(m.StartTime).Milliseconds())
 	op.RelayLogActiveUpdateFtut(m.ID, ftut)
 }
@@ -132,15 +130,12 @@ func (m *RelayMetrics) SetInternalResponse(resp *transformerModel.InternalLLMRes
 func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attempts []model.ChannelAttempt) {
 	duration := time.Since(m.StartTime)
 
-	// 确定最终状态
 	finalStatus := model.RelayStatusFailed
 	if success {
 		finalStatus = model.RelayStatusSuccess
 	}
 
 	channelID, channelName := finalChannel(attempts)
-
-	// 构建完整的最终日志数据
 	actualModel := m.ActualModel
 	if actualModel == "" {
 		actualModel = m.RequestModel
@@ -149,6 +144,7 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 	finalLog := model.RelayLog{
 		ID:               m.ID,
 		Time:             m.StartTime.Unix(),
+		APIKeyID:         m.APIKeyID,
 		RequestModelName: m.RequestModel,
 		ChannelName:      channelName,
 		ChannelId:        channelID,
@@ -160,26 +156,22 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 		OptimizerActions: append([]string(nil), m.OptimizerActions...),
 	}
 
-	// 首字时间
 	if !m.FirstTokenTime.IsZero() {
 		finalLog.Ftut = int(m.FirstTokenTime.Sub(m.StartTime).Milliseconds())
 	}
 
-	// Usage
 	if m.InternalResponse != nil && m.InternalResponse.Usage != nil {
 		finalLog.InputTokens = int(m.InternalResponse.Usage.PromptTokens)
 		finalLog.OutputTokens = int(m.InternalResponse.Usage.CompletionTokens)
 		finalLog.Cost = m.Stats.InputCost + m.Stats.OutputCost
 	}
 
-	// 请求内容
 	if m.InternalRequest != nil {
 		if reqJSON, jsonErr := json.Marshal(m.InternalRequest); jsonErr == nil {
 			finalLog.RequestContent = string(reqJSON)
 		}
 	}
 
-	// 响应内容
 	if m.InternalResponse != nil {
 		respForLog := m.filterResponseForLog(m.InternalResponse)
 		if respJSON, jsonErr := json.Marshal(respForLog); jsonErr == nil {
@@ -193,15 +185,12 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 		}
 	}
 
-	// 错误信息
 	if err != nil {
 		finalLog.Error = err.Error()
 	}
 
-	// 先通知前端完整的最终日志（这样活跃请求能正确过渡到完成状态）
 	op.RelayLogActiveRemove(m.ID, finalLog)
 
-	// 更新统计
 	globalStats := model.StatsMetrics{
 		WaitTime:    duration.Milliseconds(),
 		InputToken:  m.Stats.InputToken,
@@ -221,15 +210,24 @@ func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attemp
 	op.StatsAPIKeyUpdate(m.APIKeyID, globalStats)
 	op.StatsChannelUpdate(channelID, globalStats)
 
-	log.Infof("relay complete: model=%s, channel=%d(%s), success=%t, duration=%dms, input_token=%d, output_token=%d, input_cost=%f, output_cost=%f, total_cost=%f, attempts=%d",
-		m.RequestModel, channelID, channelName, success, duration.Milliseconds(),
+	log.Infof("relay complete: model=%s, group=%d, channel=%d(%s), success=%t, duration=%dms, input_token=%d, output_token=%d, input_cost=%f, output_cost=%f, total_cost=%f, attempts=%d",
+		m.RequestModel, m.GroupID, channelID, channelName, success, duration.Milliseconds(),
 		m.Stats.InputToken, m.Stats.OutputToken,
 		m.Stats.InputCost, m.Stats.OutputCost, m.Stats.InputCost+m.Stats.OutputCost,
 		len(attempts))
 
-	// 保存到数据库
-	if logErr := op.RelayLogAdd(ctx, finalLog); logErr != nil {
+	persistCtx := context.Background()
+	if ctx != nil {
+		persistCtx = context.WithoutCancel(ctx)
+	}
+
+	if logErr := op.RelayLogAdd(persistCtx, finalLog); logErr != nil {
 		log.Warnf("failed to save relay log: %v", logErr)
+	}
+	if m.GroupID > 0 {
+		if backfillErr := op.GroupItemsTouchRelayResult(m.GroupID, attempts, success, err, time.Now(), persistCtx); backfillErr != nil {
+			log.Warnf("failed to update group item relay result: %v", backfillErr)
+		}
 	}
 }
 
@@ -249,7 +247,6 @@ func finalChannel(attempts []model.ChannelAttempt) (int, string) {
 	return lastID, lastName
 }
 
-// filterResponseForLog 创建响应的浅拷贝，过滤掉 images、MultipleContent 中的图片数据和 Audio.Data 以减少存储压力
 func (m *RelayMetrics) filterResponseForLog(resp *transformerModel.InternalLLMResponse) *transformerModel.InternalLLMResponse {
 	if resp == nil {
 		return nil

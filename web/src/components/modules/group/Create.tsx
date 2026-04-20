@@ -45,6 +45,8 @@ export function CreateDialogContent() {
                             model_name: member.name,
                             priority: index + 1,
                             weight: member.weight ?? 1,
+                            retry_count: member.retry_count ?? 0,
+                            retry_interval: member.retry_interval ?? 0,
                         }));
 
                         createGroup.mutate(

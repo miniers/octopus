@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { Trash2, X, Pencil } from 'lucide-react';
+import { Trash2, X, Pencil, Play, LoaderCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { type Group, useDeleteGroup, useUpdateGroup } from '@/api/endpoints/group';
+import { type Group, useDeleteGroup, useTestGroup, useTestGroupItem, useUpdateGroup } from '@/api/endpoints/group';
 import { useModelChannelList } from '@/api/endpoints/model';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
@@ -72,13 +72,19 @@ export function GroupCard({ group }: { group: Group }) {
     const t = useTranslations('group');
     const updateGroup = useUpdateGroup();
     const deleteGroup = useDeleteGroup();
+    const testGroup = useTestGroup();
+    const testGroupItem = useTestGroupItem();
     const { data: modelChannels = [] } = useModelChannelList();
 
     const [confirmDelete, setConfirmDelete] = useState(false);
-    const [members, setMembers] = useState<SelectedMember[]>([]);
+    const [memberDrafts, setMemberDrafts] = useState<Record<string, Partial<SelectedMember>>>({});
+    const [memberOrder, setMemberOrder] = useState<string[]>([]);
+    const [testingMemberId, setTestingMemberId] = useState<string | null>(null);
     const isDragging = useRef(false);
-    const weightTimerRef = useRef<NodeJS.Timeout | null>(null);
-    const membersRef = useRef<SelectedMember[]>([]);
+    const hasOverlay = updateGroup.isPending || testGroup.isPending || testGroupItem.isPending;
+    const isGroupTesting = testGroup.isPending;
+    const isItemTesting = testGroupItem.isPending;
+    const isAnyTesting = isGroupTesting || isItemTesting;
 
     const channelNameByKey = useMemo(() => buildChannelNameByModelKey(modelChannels), [modelChannels]);
     const enabledByKey = useMemo(() => {
@@ -100,26 +106,56 @@ export function GroupCard({ group }: { group: Group }) {
                 channel_name: channelNameByKey.get(modelChannelKey(item.channel_id, item.model_name)) ?? `Channel ${item.channel_id}`,
                 item_id: item.id,
                 weight: item.weight,
+                retry_count: item.retry_count ?? 0,
+                retry_interval: item.retry_interval ?? 0,
+                latest_status: item.latest_status,
+                latest_error: item.latest_error,
+                latest_delay: item.latest_delay,
+                latest_source: item.latest_source,
+                latest_observed_at: item.latest_observed_at,
             })),
         [group.items, channelNameByKey, enabledByKey]
     );
 
-    useEffect(() => {
-        if (!isDragging.current) setMembers([...displayMembers]);
-    }, [displayMembers]);
+    const displayMembersByID = useMemo(() => new Map(displayMembers.map((member) => [member.id, member])), [displayMembers]);
+
+    const orderedMemberIDs = useMemo(() => {
+        const displayIDs = displayMembers.map((member) => member.id);
+        if (memberOrder.length === 0 || !hasOverlay) {
+            return displayIDs;
+        }
+        const displayIDSet = new Set(displayIDs);
+        const nextOrder = memberOrder.filter((id) => displayIDSet.has(id));
+        for (const id of displayIDs) {
+            if (!nextOrder.includes(id)) {
+                nextOrder.push(id);
+            }
+        }
+        return nextOrder;
+    }, [displayMembers, hasOverlay, memberOrder]);
+
+    const members = useMemo(() => orderedMemberIDs
+        .map((id) => {
+            const member = displayMembersByID.get(id);
+            if (!member) return null;
+            const draft = hasOverlay ? memberDrafts[id] : undefined;
+            return draft ? { ...member, ...draft } : member;
+        })
+        .filter((member): member is SelectedMember => member !== null), [displayMembersByID, hasOverlay, memberDrafts, orderedMemberIDs]);
 
     useEffect(() => {
-        membersRef.current = members;
-    }, [members]);
-
-    useEffect(() => {
-        return () => { if (weightTimerRef.current) clearTimeout(weightTimerRef.current); };
-    }, []);
+        if (hasOverlay) return;
+        if (Object.keys(memberDrafts).length === 0 && memberOrder.length === 0) return;
+        const timer = window.setTimeout(() => {
+            setMemberDrafts({});
+            setMemberOrder([]);
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [hasOverlay, memberDrafts, memberOrder, displayMembers]);
 
     const onSuccess = useCallback(() => toast.success(t('toast.updated')), [t]);
     const onError = useCallback((error: Error) => toast.error(t('toast.updateFailed'), { description: error.message }), [t]);
 
-    // Avoid UI flicker: drag-reorder also uses the same mutation, so only "mode switch" should lock mode buttons.
     const isUpdatingMode = (() => {
         if (!updateGroup.isPending) return false;
         const v = updateGroup.variables;
@@ -127,59 +163,121 @@ export function GroupCard({ group }: { group: Group }) {
         return 'mode' in v && typeof (v as { mode?: unknown }).mode === 'number';
     })();
 
-    const priorityByItemId = useMemo(() => {
-        const map = new Map<number, number>();
+    const originalById = useMemo(() => {
+        const map = new Map<number, { priority: number; weight: number; retryCount: number; retryInterval: number }>();
         (group.items || []).forEach((item) => {
-            if (item.id !== undefined) map.set(item.id, item.priority);
+            if (item.id !== undefined) {
+                map.set(item.id, {
+                    priority: item.priority,
+                    weight: item.weight,
+                    retryCount: item.retry_count ?? 0,
+                    retryInterval: item.retry_interval ?? 0,
+                });
+            }
         });
         return map;
     }, [group.items]);
 
     const handleDragStart = useCallback(() => { isDragging.current = true; }, []);
     const handleDragFinish = useCallback(() => { isDragging.current = false; }, []);
+    const handleReorder = useCallback((nextMembers: SelectedMember[]) => {
+        setMemberOrder(nextMembers.map((member) => member.id));
+    }, []);
+
+    const buildItemsToUpdate = useCallback((nextMembers: SelectedMember[]) => nextMembers
+        .map((m, i) => ({ member: m, newPriority: i + 1 }))
+        .filter(({ member, newPriority }) => {
+            if (!member.item_id) return false;
+            const orig = originalById.get(member.item_id);
+            if (!orig) return false;
+            return orig.priority !== newPriority
+                || orig.weight !== (member.weight ?? 1)
+                || orig.retryCount !== (member.retry_count ?? 0)
+                || orig.retryInterval !== (member.retry_interval ?? 0);
+        })
+        .map(({ member, newPriority }) => ({
+            id: member.item_id!,
+            priority: newPriority,
+            weight: member.weight ?? 1,
+            retry_count: member.retry_count ?? 0,
+            retry_interval: member.retry_interval ?? 0,
+        })), [originalById]);
+
+    const persistMembers = useCallback((nextMembers: SelectedMember[]) => {
+        const itemsToUpdate = buildItemsToUpdate(nextMembers);
+        if (itemsToUpdate.length > 0 && group.id) {
+            updateGroup.mutate({ id: group.id, items_to_update: itemsToUpdate }, { onSuccess, onError });
+        }
+    }, [buildItemsToUpdate, group.id, onError, onSuccess, updateGroup]);
 
     const handleDropReorder = useCallback((nextMembers: SelectedMember[]) => {
-        const itemsToUpdate = nextMembers
-            .map((m, i) => ({ member: m, newPriority: i + 1 }))
-            .filter(({ member, newPriority }) => {
-                if (!member.item_id) return false;
-                const origPriority = priorityByItemId.get(member.item_id);
-                return origPriority !== undefined && origPriority !== newPriority;
-            })
-            .map(({ member, newPriority }) => ({ id: member.item_id!, priority: newPriority, weight: member.weight ?? 1 }));
-        if (itemsToUpdate.length > 0) updateGroup.mutate({ id: group.id!, items_to_update: itemsToUpdate }, { onSuccess, onError });
-    }, [group.id, priorityByItemId, updateGroup, onSuccess, onError]);
+        setMemberOrder(nextMembers.map((member) => member.id));
+        persistMembers(nextMembers);
+    }, [persistMembers]);
 
     const handleRemoveMember = useCallback((id: string) => {
         const member = members.find((m) => m.id === id);
         if (member?.item_id !== undefined) updateGroup.mutate({ id: group.id!, items_to_delete: [member.item_id] }, { onSuccess, onError });
     }, [members, group.id, updateGroup, onSuccess, onError]);
 
+    const updateMemberDrafts = useCallback((id: string, patch: Partial<SelectedMember>) => {
+        const nextMembers = members.map((member) => member.id === id ? { ...member, ...patch } : member);
+        setMemberDrafts((prev) => ({
+            ...prev,
+            [id]: {
+                ...prev[id],
+                ...patch,
+            },
+        }));
+        persistMembers(nextMembers);
+    }, [members, persistMembers]);
+
     const handleWeightChange = useCallback((id: string, weight: number) => {
-        setMembers((prev) => prev.map((m) => m.id === id ? { ...m, weight } : m));
-        if (weightTimerRef.current) clearTimeout(weightTimerRef.current);
-        weightTimerRef.current = setTimeout(() => {
-            const member = membersRef.current.find((m) => m.id === id);
-            if (!member?.item_id) return;
-            const priority = priorityByItemId.get(member.item_id);
-            if (!priority) return;
-            updateGroup.mutate(
-                { id: group.id!, items_to_update: [{ id: member.item_id, priority, weight }] },
-                { onSuccess, onError }
-            );
-        }, 500);
-    }, [group.id, priorityByItemId, updateGroup, onSuccess, onError]);
+        updateMemberDrafts(id, { weight });
+    }, [updateMemberDrafts]);
+
+    const handleRetryCountChange = useCallback((id: string, retryCount: number) => {
+        updateMemberDrafts(id, { retry_count: retryCount });
+    }, [updateMemberDrafts]);
+
+    const handleRetryIntervalChange = useCallback((id: string, retryInterval: number) => {
+        updateMemberDrafts(id, { retry_interval: retryInterval });
+    }, [updateMemberDrafts]);
+
+    const handleTestGroup = useCallback(() => {
+        if (!group.id) return;
+        testGroup.mutate(group.id, {
+            onSuccess: () => toast.success(t('toast.updated')),
+            onError: (error) => toast.error(t('toast.updateFailed'), { description: error.message }),
+        });
+    }, [group.id, t, testGroup]);
+
+    const handleTestMember = useCallback((id: string) => {
+        const member = members.find((m) => m.id === id);
+        if (!member?.item_id) return;
+        setTestingMemberId(id);
+        testGroupItem.mutate(member.item_id, {
+            onSuccess: () => toast.success(t('toast.updated')),
+            onError: (error) => toast.error(t('toast.updateFailed'), { description: error.message }),
+            onSettled: () => setTestingMemberId(null),
+        });
+    }, [members, t, testGroupItem]);
 
     const handleSubmitEdit = useCallback((values: GroupEditorValues, onDone?: () => void) => {
         if (!group.id) return;
 
         const originalItems = [...(group.items || [])].sort((a, b) => a.priority - b.priority);
-        const originalById = new Map<number, { priority: number; weight: number }>();
+        const originalMap = new Map<number, { priority: number; weight: number; retryCount: number; retryInterval: number }>();
         const originalIds = new Set<number>();
         originalItems.forEach((it) => {
             if (typeof it.id === 'number') {
                 originalIds.add(it.id);
-                originalById.set(it.id, { priority: it.priority, weight: it.weight });
+                originalMap.set(it.id, {
+                    priority: it.priority,
+                    weight: it.weight,
+                    retryCount: it.retry_count ?? 0,
+                    retryInterval: it.retry_interval ?? 0,
+                });
             }
         });
 
@@ -196,6 +294,8 @@ export function GroupCard({ group }: { group: Group }) {
                 model_name: m.name,
                 priority,
                 weight: m.weight ?? 1,
+                retry_count: m.retry_count ?? 0,
+                retry_interval: m.retry_interval ?? 0,
             }));
 
         const items_to_update = values.members
@@ -203,13 +303,15 @@ export function GroupCard({ group }: { group: Group }) {
             .filter(({ m }) => typeof m.item_id === 'number')
             .map(({ m, priority }) => {
                 const id = m.item_id!;
-                const orig = originalById.get(id);
+                const orig = originalMap.get(id);
                 const weight = m.weight ?? 1;
+                const retryCount = m.retry_count ?? 0;
+                const retryInterval = m.retry_interval ?? 0;
                 if (!orig) return null;
-                if (orig.priority === priority && orig.weight === weight) return null;
-                return { id, priority, weight };
+                if (orig.priority === priority && orig.weight === weight && orig.retryCount === retryCount && orig.retryInterval === retryInterval) return null;
+                return { id, priority, weight, retry_count: retryCount, retry_interval: retryInterval };
             })
-            .filter((x): x is { id: number; priority: number; weight: number } => x !== null);
+            .filter((x): x is { id: number; priority: number; weight: number; retry_count: number; retry_interval: number } => x !== null);
 
         const payload: GroupUpdateRequest = { id: group.id };
         const nextName = values.name.trim();
@@ -253,6 +355,14 @@ export function GroupCard({ group }: { group: Group }) {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                    <Tooltip side="top" sideOffset={10} align="center">
+                        <TooltipTrigger asChild>
+                            <button type="button" onClick={handleTestGroup} disabled={isAnyTesting} className="p-1.5 rounded-lg transition-colors hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-50">
+                                {isGroupTesting ? <LoaderCircle className="size-4 animate-spin" /> : <Play className="size-4" />}
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent>{testGroup.isPending ? t('card.testing') : t('card.testAll')}</TooltipContent>
+                    </Tooltip>
                     <MorphingDialog>
                         <MorphingDialogTrigger className="p-1.5 rounded-lg transition-colors hover:bg-muted text-muted-foreground hover:text-foreground">
                             <Tooltip side="top" sideOffset={10} align="center">
@@ -313,7 +423,6 @@ export function GroupCard({ group }: { group: Group }) {
                 </AnimatePresence>
             </header>
 
-            {/* Mode: quick switch (no need to enter Edit) */}
             <div className="flex gap-1 mb-3">
                 {([GroupMode.RoundRobin, GroupMode.Random, GroupMode.Failover, GroupMode.Weighted] as const).map((m) => (
                     <button
@@ -328,7 +437,6 @@ export function GroupCard({ group }: { group: Group }) {
                         className={cn(
                             'flex-1 py-1 text-xs rounded-lg transition-colors',
                             group.mode === m ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80',
-                            // Keep visuals stable (no opacity/disabled flicker) while still preventing double-submit via onClick guard.
                             (!group.id) && 'cursor-not-allowed opacity-50'
                         )}
                     >
@@ -340,14 +448,20 @@ export function GroupCard({ group }: { group: Group }) {
             <section className="rounded-xl border border-border/50 bg-muted/30 overflow-hidden relative h-101">
                 <MemberList
                     members={members}
-                    onReorder={setMembers}
+                    onReorder={handleReorder}
                     onRemove={handleRemoveMember}
                     onWeightChange={handleWeightChange}
+                    onRetryCountChange={handleRetryCountChange}
+                    onRetryIntervalChange={handleRetryIntervalChange}
+                    onTest={handleTestMember}
+                    testingId={testingMemberId}
+                    testingAll={isGroupTesting}
                     onDragStart={handleDragStart}
                     onDrop={handleDropReorder}
                     onDragFinish={handleDragFinish}
                     autoScrollOnAdd={false}
                     showWeight={group.mode === GroupMode.Weighted}
+                    showTestAction
                     layoutScope={`card-${group.id ?? 'unknown'}`}
                 />
             </section>

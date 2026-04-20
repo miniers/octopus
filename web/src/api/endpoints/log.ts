@@ -35,6 +35,7 @@ export type RelayStatus = 'pending' | 'running' | 'success' | 'failed';
 export interface RelayLog {
     id: number;
     time: number;                // 时间戳
+    api_key_id: number;          // 发起请求的 API Key ID
     request_model_name: string;  // 请求模型名称
     channel: number;             // 实际使用的渠道ID
     channel_name: string;        // 渠道名称

@@ -363,7 +363,20 @@
       "submitting": "建立中..."
     },
     "card": {
-      "empty": "暫無規則"
+      "empty": "暫無規則",
+      "test": "測試",
+      "testAll": "全部測試",
+      "testing": "測試中...",
+      "source": {
+        "relay": "真實請求",
+        "manualTest": "手動測試"
+      },
+      "status": {
+        "success": "成功",
+        "failed": "失敗",
+        "unknown": "未測試",
+        "error": "錯誤詳情"
+      }
     },
     "detail": {
       "actions": {
@@ -390,7 +403,9 @@
       "clear": "清空",
       "selectChannel": "供應源",
       "selectModel": "模型",
-      "nameRule": "分組名不能包含空白或冒號(:/：)"
+      "nameRule": "分組名不能包含空白或冒號(:/：)",
+      "retryCount": "重試次數",
+      "retryInterval": "重試間隔(ms)"
     },
     "mode": {
       "roundRobin": "輪詢",
